@@ -1,6 +1,6 @@
 // Sends what happens during a song to serve.py, for the MCP debugging tools.
 // Only runs when the game is served from this computer: the public site sends nothing.
-const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+export const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 
 export class Telemetry {
   constructor() { this.queue = []; this.frames = []; this.draws = []; this.on = false; this.offset = 0; }

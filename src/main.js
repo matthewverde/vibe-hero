@@ -6,7 +6,8 @@ import { findSongs } from './library.js';
 import { loadSaved, saveSong, clearSaved } from './saved.js';
 import { DIFFICULTIES } from './chart.js';
 import { demoSong } from './demo.js';
-import { Telemetry } from './telemetry.js';
+import { Telemetry, local } from './telemetry.js';
+import { Scores } from './scores.js';
 import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js';
 
 const $ = id => document.getElementById(id);
@@ -14,6 +15,7 @@ const $ = id => document.getElementById(id);
 const smooth = localStorage.getItem('smooth') === '1';
 const view = new Renderer($('stage'), smooth);
 const telemetry = new Telemetry();
+const scores = new Scores(localStorage);
 let songs = [demoSong];
 let game = null;      // { engine, player, song, pick, diff }
 let screen = 'songs'; // songs | difficulty | loading | playing | paused | results | tuning | asking
@@ -49,6 +51,7 @@ function show(name, title, items, note = '') {
   }));
   $('stats').hidden = name !== 'results';
   $('help').hidden = name === 'results';
+  $('panel').classList.toggle('wide', name === 'results');
   $('tools').hidden = name !== 'songs';
   mark();
 }
@@ -67,13 +70,18 @@ function songMenu(note = '') {
   ], note);
 }
 
+function best(...song) {
+  const top = scores.list(...song)[0];
+  return top ? `, best ${top.score.toLocaleString()}` : '';
+}
+
 async function choose(pick) {
   show('loading', 'Loading…', []);
   try {
     const song = await pick.loadChart();
     const diffs = DIFFICULTIES.filter(d => song.tracks[d]);
     show('difficulty', pick.name, [
-      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes`, go: () => play(pick, song, d) })),
+      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${best(pick.name, d, song.tracks[d].length)}`, go: () => play(pick, song, d) })),
       { label: 'Back', go: () => songMenu() },
     ]);
   } catch (e) { songMenu(`Couldn't open "${pick.name}": ${e.message}`); }
@@ -254,6 +262,22 @@ const STATS = [
   ['Notes missed', [['missedEarly', 'Too early'], ['missedLate', 'Too late'], ['missedFrets', 'Wrong frets'],
     ['missedUnstrummed', 'Needed a strum', 'after a mistake'], ['missedSkipped', 'Skipped', 'no strum of its own']]],
 ];
+const day = date => new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+function drawScores(list, place) {
+  const group = document.createElement('section'), heading = document.createElement('h2'), rows = document.createElement('ol');
+  heading.textContent = 'High scores';
+  rows.append(...list.map((s, i) => {
+    const row = document.createElement('li'), points = document.createElement('b'), about = document.createElement('small');
+    points.textContent = s.score.toLocaleString();
+    about.textContent = `${s.percent}%, ${i + 1 === place ? 'this run' : day(s.date)}`;
+    row.classList.toggle('new', i + 1 === place);
+    row.append(points, about);
+    return row;
+  }));
+  group.append(heading, rows);
+  $('stats').append(group);
+}
+
 function drawStats(e) {
   const counts = e.breakdown, make = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
   $('stats').replaceChildren(...STATS.map(([title, rows]) => {
@@ -275,8 +299,11 @@ function results() {
   endRecording(true);
   game.player.stop();
   const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000);
+  const song = [game.pick.name, game.diff, e.notes.length];
+  const place = scores.add(...song, { score: Math.floor(e.score), percent: pct, streak: e.best, date: Date.now() });
   drawStats(e);
-  show('results', `${Math.floor(e.score).toLocaleString()} points`, [
+  drawScores(scores.list(...song), place);
+  show('results', `${place === 1 ? 'New high score: ' : ''}${Math.floor(e.score).toLocaleString()} points`, [
     { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
     `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
     + (e.timed ? ` Your strums averaged ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : '')
@@ -407,6 +434,13 @@ function frame(ms) {
   }
 }
 globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };
+// On the computer that records runs, start the high scores from the finished ones.
+if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json()).then(({ runs = [] }) => {
+  for (const r of runs.reverse()) if (r.finished) {
+    const [y, mo, d, h, mi, s] = r.id.match(/\d+/g);
+    scores.add(r.song, r.difficulty, r.totalNotes, { score: r.score, percent: Math.floor(r.hitPercent), streak: r.bestStreak, date: +new Date(y, mo - 1, d, h, mi, s) });
+  }
+}).catch(() => {});
 songMenu();
 requestAnimationFrame(frame);
 loadSaved().then(findSongs).then(r => { saved = r.songs; if (saved.length) refresh(''); }).catch(() => {});

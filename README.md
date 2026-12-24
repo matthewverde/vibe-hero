@@ -59,6 +59,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/chart.js` | Reads `.chart`, `.mid` and `song.ini` |
 | `src/sng.js` | Unpacks `.sng` files |
 | `src/saved.js` | Remembers added `.sng` files in the browser |
+| `src/scores.js` | Remembers the best five scores for each song and difficulty in the browser |
 | `src/library.js` | Finds songs and their audio in a chosen folder |
 | `src/audio.js` | Plays the audio and provides the game clock |
 | `src/input.js` | Guitar and keyboard |

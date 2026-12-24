@@ -5,6 +5,7 @@ export const RULES = {
   strumLeniency: 0.05,              // strum may come slightly before the frets
   hammerOnsNeedStreak: true,        // after a mistake, the next note must be strummed
   strums: true, frets: true,        // false: that part of the guitar does nothing (see modifiers.js)
+  speed: 1,                         // below 1 the song is slowed down, and errors are measured in real time
   whammyBonus: 0.25,                // extra share of a held note's points while the whammy bar is moving
 };
 const SUSTAIN_POINTS = 50;          // per second
@@ -222,7 +223,7 @@ export class Engine {
     this.score += 50 * Math.max(1, count(n.mask)) * this.multiplier;
     this.freshFrets = false;
     this.freeStrumUntil = -1;
-    if (timed) { n.error = t - n.time; this.errors.push(n.error); }
+    if (timed) { n.error = (t - n.time) / this.rules.speed; this.errors.push(n.error); }
     if (n.len) { n.sustaining = true; this.sustains.push(n); }
     this.on.hit?.(n, t, how);
   }
@@ -256,7 +257,7 @@ export class Engine {
     this.strumAt = null;
     this.streak = 0;
     this.overstrums++;
-    if (error !== null) this.errors.push(error);
+    if (error !== null) this.errors.push(error / this.rules.speed);
     for (const s of this.sustains) s.sustaining = false;
     this.sustains = [];
     this.on.overstrum?.(t);

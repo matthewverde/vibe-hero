@@ -44,6 +44,10 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   up to 70 ms off don't interrupt the music, or it would stutter. Strums over 0.75 s early are ignored, because
   jumping further felt awkward. There's no failing except in a Live Show. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
   or count down to a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
+- Practice (`src/practice.js`) repeats one part of a song in the garage, without a crowd. Green alone starts it again, so "Play it again" must stay the first choice.
+  Its results aren't saved or recorded, like those of "You lead". After a normal run the results offer the part with the largest share of misses, which is also remembered (localStorage `hardest`).
+  Slowing down makes chart time itself run slower (`player.speed`), so every view and the band slow down too. Timing windows and errors are scaled back to real time.
+  Any amount of real time taken off chart time must be multiplied by `player.speed`, as in `now()`.
 - Live Show (`src/crowd.js`) is the default. The Casual modifier turns it off, and then a song can't be failed. The crowd follows the last 25 notes or so.
   A lone miss hardly matters, but misses close together count more and more, until they end the song
   (about 17 in a row). Hammer-ons lost only because of the miss before them don't add up. Notes score the same, so high scores are shared, but only finished songs count.

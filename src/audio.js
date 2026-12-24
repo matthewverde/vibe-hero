@@ -1,13 +1,16 @@
 // Plays a song's audio tracks in sync and provides the game's clock.
+import { stretch } from './stretch.js';
+
 export const ctx = new AudioContext({ latencyHint: 'interactive' });
 
 export class Player {
   // stems: { name: AudioBuffer }. Chart time 0 is `shift` seconds into the audio.
-  constructor(stems, shift, leadIn = 3, loop = false, loud = 0.8) {
-    this.loud = loud; this.stems = stems; this.shift = shift; this.loop = loop;
-    this.zero = ctx.currentTime + leadIn;  // context time of chart time 0
+  // For slowed-down stems (see slowed), speed is how fast they are and cut where in the audio they begin. Chart time then runs slower too.
+  constructor(stems, shift, leadIn = 3, loop = false, loud = 0.8, { speed = 1, cut = 0 } = {}) {
+    this.loud = loud; this.speed = speed; this.cut = cut; this.stems = stems; this.shift = shift; this.loop = loop;
+    this.zero = ctx.currentTime + leadIn / speed;  // context time of chart time 0
     this.guitarOn = true;
-    this.#start(0);
+    this.#start(leadIn < 0 ? 0.4 : 0);     // negative: begins partway through the song
   }
 
   #start(fadeIn) {
@@ -21,7 +24,7 @@ export class Player {
         if (!this.wobble) { this.wobble = new DelayNode(ctx, { maxDelayTime: 0.05 }); this.wobble.connect(ctx.destination); }
         src.connect(gain).connect(this.wobble);
       } else src.connect(gain).connect(ctx.destination);
-      const at = this.zero - shift;
+      const at = this.zero + (this.cut - shift) / this.speed;
       if (at >= ctx.currentTime) src.start(at);
       else src.start(0, ctx.currentTime - at);
       this.gains[name] = gain.gain; this.nodes.push(src);
@@ -37,16 +40,16 @@ export class Player {
     this.now();                            // brings the delay up to date
     for (const g of Object.values(this.gains)) { g.cancelScheduledValues(ctx.currentTime); g.setTargetAtTime(0, ctx.currentTime, 0.003); }
     for (const n of this.nodes) n.stop(ctx.currentTime + 0.03);
-    this.zero = ctx.currentTime - time - this.delay;
+    this.zero = ctx.currentTime - time / this.speed - this.delay;
     this.smooth = null;
     this.#start(0.006);
   }
 
-  // Ticks at these chart times, the first one higher. Moving to another place cancels them.
-  tick(times) {
+  // Ticks at these chart times, some of them higher. Moving to another place cancels them.
+  tick(times, high = i => !i, loud = 0.7) {
     this.ticks = times.map((time, i) => {
-      const at = this.zero + time, o = new OscillatorNode(ctx, { type: 'triangle', frequency: i ? 1100 : 1650 }), g = new GainNode(ctx, { gain: 0 });
-      g.gain.setValueAtTime(0.7, at); g.gain.setTargetAtTime(0, at + 0.012, 0.018);
+      const at = this.zero + time / this.speed, o = new OscillatorNode(ctx, { type: 'triangle', frequency: high(i) ? 1650 : 1100 }), g = new GainNode(ctx, { gain: 0 });
+      g.gain.setValueAtTime(loud, at); g.gain.setTargetAtTime(0, at + 0.012, 0.018);
       o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.2);
       return o;
     });
@@ -93,11 +96,11 @@ export class Player {
     // The reported sound delay hops by several ms while playing, so follow it slowly.
     const delay = ctx.outputLatency || 0;
     this.delay = this.delay ? this.delay + (delay - this.delay) * 0.0005 : delay;
-    const raw = ctx.currentTime - this.zero - this.delay;
+    const raw = (ctx.currentTime - this.zero - this.delay) * this.speed;
     const t = performance.now() / 1000;
     if (ctx.state !== 'running' || this.smooth === null) this.smooth = raw;
     else {
-      const guess = this.smooth + t - this.last;
+      const guess = this.smooth + (t - this.last) * this.speed;
       this.smooth = Math.abs(raw - guess) > 0.05 ? raw
         : Math.max(this.smooth, guess + (raw - guess) * 0.02);
     }
@@ -139,10 +142,24 @@ export class Player {
   }
 
   fadeOut(seconds = 0.6) {
+    this.#noTicks();
     this.volume(false, seconds / 4);
     for (const n of this.nodes) n.stop(ctx.currentTime + seconds);
     this.nodes = [];
   }
 
   stop() { this.giveBack(); this.#noTicks(); for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }
+}
+
+// Copies of the stems from one moment to another (in seconds of audio), slower but at the same pitch.
+export async function slowed(stems, from, to, speed) {
+  const names = Object.keys(stems), rate = stems[names[0]].sampleRate, tracks = [];
+  for (const n of names) for (let c = 0; c < stems[n].numberOfChannels; c++) tracks.push(stems[n].getChannelData(c).subarray(Math.round(from * rate), Math.round(to * rate)));
+  const out = await stretch(tracks, rate, speed, () => new Promise(r => setTimeout(r)));
+  let at = 0;
+  return Object.fromEntries(names.map(n => {
+    const numberOfChannels = stems[n].numberOfChannels, buffer = new AudioBuffer({ length: Math.max(1, out[at].length), numberOfChannels, sampleRate: rate });
+    for (let c = 0; c < numberOfChannels; c++) buffer.copyToChannel(out[at++], c);
+    return [n, buffer];
+  }));
 }

@@ -1,9 +1,9 @@
-import { Engine } from './engine.js';
+import { Engine, RULES } from './engine.js';
 import { LeadEngine, FLOW, WRONG_SHARE, closeness, soundOf, countIn } from './lead.js';
 import { Input } from './input.js';
 import { Mapping, ACTIONS, keyName, isPico } from './mapping.js';
 import { partName } from './listen.js';
-import { Player, ctx } from './audio.js';
+import { Player, ctx, slowed } from './audio.js';
 import { VIEWS, SHEET, findView } from './views.js';
 import { Band } from './band.js';
 import { Jukebox, canPlay } from './jukebox.js';
@@ -17,6 +17,7 @@ import { MODIFIERS, Modifiers } from './modifiers.js';
 import { loadIncluded } from './included.js';
 import { Pads, noZoom } from './touch.js';
 import { Crowd, partEnds, EARLY } from './crowd.js';
+import { partsOf, hardestPart, trickyBars, within, barsOf, clockTime, faster, SPEEDS, Hardest, Progress } from './practice.js';
 import { Cheers } from './cheers.js';
 import { BLURBS, SHOWN_FOR, shuffled } from './blurbs.js';
 import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js';
@@ -32,10 +33,12 @@ $('hud').className = view.hud;
 const telemetry = new Telemetry();
 const scores = new Scores(localStorage);
 const mapping = new Mapping(localStorage);
+const hardest = new Hardest(localStorage), progress = new Progress(localStorage);
 const modifiers = new Modifiers(sessionStorage);      // kept when the page is refreshed, gone when it's closed
 let songs = [demoSong];
 let game = null;      // { engine, player, song, pick, diff, label: diff and modifiers, lead: whether it's "You lead", crowd: in a Live Show }
 let lead = false;     // whether "You lead" was chosen, where the song waits for the player
+let practising = false; // whether "Practice" was chosen, where a part of a song is repeated
 let screen = 'main';  // main | songs | difficulty | modifiers | loading | playing | paused | results | tuning | asking | settings | timing | buttons | choosing | remove
 let rows = [], cursor = 0, quietUntil = 0, goBack = null;
 let touching = false; // whether the player is using a touchscreen: the last thing used decides
@@ -44,15 +47,15 @@ let touching = false; // whether the player is using a touchscreen: the last thi
 // timing of strums, `look` holds back the picture. Both are relative to the sound.
 let offset = Number(localStorage.getItem('offset')) || 0;
 let look = Number(localStorage.getItem('look') ?? offset) || 0; // was one setting before
-const now = () => game.player.now() - offset / 1000;
-const seen = () => game.player.now() - look / 1000;
+const now = () => game.player.now() - offset / 1000 * game.player.speed;
+const seen = () => game.player.now() - look / 1000 * game.player.speed;
 function setTiming(newOffset, newLook) {
   offset = newOffset; look = newLook;
   localStorage.setItem('offset', offset); localStorage.setItem('look', look);
 }
 
 // Between songs, the band plays random songs in a forest behind these menus. Pages where the notes' picture matters keep that.
-const FOREST = ['main', 'songs', 'difficulty', 'modifiers', 'settings'], BETWEEN = [...FOREST, 'views', 'timing', 'buttons', 'choosing', 'remove'];
+const FOREST = ['main', 'songs', 'difficulty', 'parts', 'range', 'options', 'modifiers', 'settings'], BETWEEN = [...FOREST, 'views', 'timing', 'buttons', 'choosing', 'remove'];
 const jukebox = new Jukebox(() => navigator.connection?.saveData ? [...saved, ...fromFolder, demoSong] : songs);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let songsKnown = false;                               // whether the list of songs is complete
@@ -86,7 +89,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   $('timing').hidden = name !== 'playing';
   $('crowd').hidden = !game?.crowd || (name !== 'playing' && name !== 'paused');
   $('count').hidden = true;                           // drawCount shows it
-  $('mods').hidden = !game?.mods || (name !== 'playing' && name !== 'paused');
+  $('mods').hidden = !game?.sign || (name !== 'playing' && name !== 'paused');
   showPads();
   $('title').textContent = title;
   $('note').textContent = note;
@@ -161,13 +164,14 @@ function rotateBlurbs() {
 }
 
 function mainMenu(at = 0) {
-  show('main', 'Vibe Hero', [{ label: 'Play', go: () => { lead = false; songMenu(); } },
-    { label: 'You lead', detail: 'Read the music, set the pace', go: () => { lead = true; songMenu(); } }, { label: 'Settings', go: () => settings() }], '', { at });
+  show('main', 'Vibe Hero', [{ label: 'Play', go: () => { lead = practising = false; songMenu(); } },
+    { label: 'Practice', detail: 'Repeat the hard parts', go: () => { lead = false; practising = true; songMenu(); } },
+    { label: 'You lead', detail: 'Read the music, set the pace', go: () => { lead = true; practising = false; songMenu(); } }, { label: 'Settings', go: () => settings() }], '', { at });
   rotateBlurbs();
 }
 
 function songMenu(note = '', select = null) {
-  show('songs', lead ? 'You lead: pick a song' : 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: lead ? '' : bestOf(s.name), go: () => choose(s) })),
+  show('songs', lead ? 'You lead: pick a song' : practising ? 'Practice: pick a song' : 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: lead || practising ? '' : bestOf(s.name), go: () => choose(s) })),
     note || (saved.length || fromFolder.length ? '' : 'Add your own with "Upload a song" at the top.'),
     { back: () => mainMenu(), at: songs.findIndex(s => select && s.name === select.name && s.artist === select.artist) });
 }
@@ -185,7 +189,7 @@ function settings(at = 0, note = '') {
     { label: 'Timing', detail: `Picture ${signed(look)}, strums ${signed(offset)}`, go: () => timingMenu() },
     { label: 'Tune timing', detail: 'Measure it for me', go: () => tune() },
     { label: 'Button mapping', go: () => buttonMenu() },
-  ], note, { back: () => mainMenu(2), at });
+  ], note, { back: () => mainMenu(3), at });
 }
 
 // Browsers only open the file window after a click or key press, not a guitar button.
@@ -336,9 +340,113 @@ const modsOn = (names = modifiers.names) => names ? `${names} is on. You can tur
 function levelMenu(pick, song) {
   const diffs = [SUPER_EASY, ...DIFFICULTIES].filter(d => song.tracks[d]);
   show('difficulty', pick.name, [
-      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${d === SUPER_EASY ? ', only green and red' : ''}${lead ? '' : best(pick.name, modifiers.label(d), song.tracks[d].length)}`, go: () => play(pick, song, d) })),
+      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${d === SUPER_EASY ? ', only green and red' : ''}${lead || practising ? '' : best(pick.name, modifiers.label(d), song.tracks[d].length)}`, go: () => practising ? partMenu(pick, song, d) : play(pick, song, d) })),
     { label: 'Modifiers', detail: modifiers.summary || 'None', go: () => modifierMenu(pick, song) },
   ], modsOn(), { back: () => songMenu('', pick), at: diffs.indexOf('Easy') });
+}
+
+// --- Practice ---
+// speed in percent, kept until the game is closed. The switches are kept for next time.
+const drilling = { speed: SPEEDS.full, faster: false, repeat: false, watch: false, ticks: false };
+try { Object.assign(drilling, JSON.parse(localStorage.getItem('practice')), { speed: SPEEDS.full }); } catch { /* unreadable */ }
+const atSpeed = speed => speed === SPEEDS.full ? 'at full speed' : `at ${speed}% speed`;
+const doneOf = (pick, diff, part) => { const d = progress.get(pick.name, diff, part); return d ? `${d.percent}% ${atSpeed(d.speed)}` : ''; };
+const speedRow = after => ({ label: 'Speed', detail: `${drilling.speed}%`, adjust: by => { drilling.speed = Math.max(SPEEDS.least, Math.min(SPEEDS.full, drilling.speed + by * SPEEDS.step)); after(); } });
+const drill = (pick, song, diff, stems, part) => play(pick, song, diff, stems, part, drilling.watch);
+
+const optionsOn = () => [`${drilling.speed}% speed`, drilling.faster && 'speeding up', drilling.repeat && 'repeating', drilling.watch && 'watching first', drilling.ticks && 'metronome'].filter(Boolean).join(', ');
+function practiceOptions(back, at = 0) {
+  const flip = (id, label, under) => ({ label, under, isOn: () => drilling[id], go: () => {
+    drilling[id] = !drilling[id]; showSwitches();
+    localStorage.setItem('practice', JSON.stringify({ ...drilling, speed: undefined }));
+  } });
+  show('options', 'Practice options', [
+    speedRow(() => practiceOptions(back, 0)),
+    flip('faster', 'Speed up as I improve', 'After hitting 90% or more, the next try is 10% faster, up to full speed.'),
+    flip('repeat', 'Repeat by itself', 'Starts again after a moment, without pressing green.'),
+    flip('watch', 'Watch it first', 'A new part is played for you once before your first try.'),
+    flip('ticks', 'Metronome', 'Ticks on every beat.'),
+  ], 'Slowing down keeps the pitch. Blue and orange on the guitar change the speed.', { back, at });
+}
+const spanOf = part => `${clockTime(part.from)} to ${clockTime(part.to)}, ${plural(part.notes, 'note')}`;
+
+// stems: the song's sound, if it's loaded already. at: the part to start on, normally the hardest.
+function partMenu(pick, song, diff, stems, at = null) {
+  const notes = song.tracks[diff], parts = partsOf(song, notes), weak = hardest.get(pick.name, diff, notes.length);
+  const worst = weak ? parts.findIndex(p => Math.abs(p.from - weak.from) < 0.1) : -1, chosen = at ? parts.findIndex(p => p.from === at.from && p.to === at.to) : worst;
+  const whole = { name: 'The whole song', from: parts[0].from, to: parts.at(-1).to, notes: notes.length }, again = () => partMenu(pick, song, diff, stems, at);
+  show('parts', 'Pick a part', [
+    { label: 'Practice options', detail: optionsOn(), go: () => practiceOptions(again) },
+    ...parts.map((p, i) => {
+      return { label: p.name + (i === worst ? ', your hardest' : ''), under: spanOf(p), detail: doneOf(pick, diff, p), go: () => drill(pick, song, diff, stems, p) };
+    }),
+    { label: 'The whole song', under: spanOf(whole), detail: doneOf(pick, diff, whole), go: () => drill(pick, song, diff, stems, whole) },
+    { label: 'Choose the start and end', go: () => { const p = parts[Math.max(0, chosen)] ?? { from: 0, to: 0 }; rangeMenu(pick, song, diff, stems, p.from, p.to); } },
+  ], `${pick.name}, ${diff}. When the part is over, press green to play it again.`, { back: () => levelMenu(pick, song), at: 1 + Math.max(0, chosen) });
+}
+
+// Any part of the song, bar by bar.
+function rangeMenu(pick, song, diff, stems, from, to, at = 0) {
+  const bars = barsOf(song), notes = song.tracks[diff], end = Math.max(song.end, notes.at(-1).time + 1), nearest = t => bars.reduce((a, b, i) => Math.abs(b - t) < Math.abs(bars[a] - t) ? i : a, 0);
+  if (bars.length < 2) return drill(pick, song, diff, stems, { name: 'The whole song', from: Math.min(0, notes[0].time), to: end, notes: notes.length });
+  const time = i => bars[i] ?? end, first = Math.min(nearest(from), bars.length - 1), last = to >= end - 0.01 ? bars.length : Math.max(first + 1, nearest(to));   // up to the start of bar `last`
+  const move = (a, b, row) => { a = Math.max(0, Math.min(bars.length - 1, a)); b = Math.max(a + 1, Math.min(bars.length, b)); rangeMenu(pick, song, diff, stems, time(a), time(b), row); };
+  const part = { name: `Bars ${first + 1} to ${last}`, from: time(first), to: time(last) };
+  part.notes = within(notes, part).length;
+  show('range', 'Choose the start and end', [
+    { label: 'First bar', detail: `${first + 1} (${clockTime(time(first))})`, adjust: by => move(first + by, Math.max(last, first + by + 1), 0) },
+    { label: 'Last bar', detail: `${last} (${clockTime(time(last))})`, adjust: by => move(Math.min(first, last + by - 1), last + by, 1) },
+    { label: 'Play it', detail: plural(part.notes, 'note'), go: () => part.notes ? drill(pick, song, diff, stems, part) : move(first, last, 2) },
+  ], part.notes ? 'Blue and orange on the guitar change a number.' : 'There are no notes to play there.', { back: () => partMenu(pick, song, diff, stems), at });
+}
+
+// Going again is one press of green: it's the first choice.
+const AGAIN = 2500;                                   // milliseconds before it repeats by itself
+function practiceDone() {
+  const { engine: e, pick, song, diff, stems, part, speed } = game;
+  if (game.watch) return play(pick, song, diff, stems, part);           // now it's the player's turn
+  const percent = Math.floor(e.hits / e.notes.length * 100), before = progress.get(pick.name, diff, part);
+  quietUntil = performance.now() + 500;               // green may still be part of the last notes
+  game.player.fadeOut();
+  progress.add({ speed, percent }, pick.name, diff, part);
+  if (drilling.faster) drilling.speed = Math.max(drilling.speed, faster(speed, percent));
+  game.done = { percent, title: `${part.name}: ${percent}% ${speed < SPEEDS.full ? atSpeed(speed) : ''}`,
+    note: `${e.hits} of ${plural(e.notes.length, 'note')} hit.` + (percent === 100 ? ' All of them!' : '') + (before ? ` Best before: ${before.percent}% ${atSpeed(before.speed)}.` : '')
+      + (drilling.speed > speed ? ` Next try: ${drilling.speed}% speed.` : '') + withModifiers() };
+  if (drilling.repeat) game.again = performance.now() + AGAIN;
+  drawStats(e); drawMisses(e, part);
+  practiceResults();
+}
+function practiceResults(at = 0) {
+  const { engine: e, pick, song, diff, stems, part, done } = game, next = partsOf(song, song.tracks[diff]).find(p => p.from >= part.to - 0.1), bit = trickyBars(song, part, e.notes);
+  show('results', done.title, [
+    { label: 'Play it again', detail: game.again ? 'Starts by itself' : '', go: restart },
+    speedRow(() => practiceResults(1)),
+    ...(bit ? [{ label: 'Only the tricky bars', detail: `${bit.name}: ${bit.missed} of ${bit.notes} missed`, go: () => drill(pick, song, diff, stems, bit) }] : []),
+    { label: 'Watch it played', go: () => play(pick, song, diff, stems, part, true) },
+    ...(next ? [{ label: 'Next part', detail: next.name, go: () => drill(pick, song, diff, stems, next) }] : []),
+    { label: 'Pick another part', go: otherPart },
+    { label: 'Practice options', detail: optionsOn(), go: () => { game.again = 0; practiceOptions(() => practiceResults()); } },
+    { label: 'Play the whole song', go: () => { practising = false; play(pick, song, diff, stems); } }], done.note, { at });
+}
+
+// A line with every note of the part: green was hit, red was missed.
+function drawMisses(e, part) {
+  const group = document.createElement('section'), title = document.createElement('h2'), line = document.createElement('div'), from = e.notes[0].time, length = Math.max(1, e.notes.at(-1).time - from);
+  group.className = 'misses'; title.textContent = 'Where you missed'; line.role = 'img'; line.ariaLabel = `${e.notes.length - e.hits} of ${e.notes.length} notes missed`;
+  for (const b of game.song.beats) if (b.measure && b.time >= from - 0.05 && b.time <= from + length) line.append(Object.assign(document.createElement('u'), { style: `left: ${100 * (b.time - from) / length}%` }));
+  for (const n of e.notes) line.append(Object.assign(document.createElement('i'), { className: n.state === 'hit' ? '' : 'missed', style: `left: ${100 * (n.time - from) / length}%` }));
+  group.append(title, line); $('stats').append(group);
+}
+function otherPart() { const { pick, song, diff, stems, part } = leave(); practising = true; partMenu(pick, song, diff, stems, part); }
+
+// After a normal run: remembers where it went worst, and offers to practice that.
+function offerPractice() {
+  const { engine: e, pick, song, diff, stems, lead } = game;
+  if (lead) return [];
+  const notes = song.tracks[diff], worst = hardestPart(partsOf(song, notes), e.notes);
+  if (worst || !e.notes.some(n => n.state === 'waiting')) hardest.set(worst, pick.name, diff, notes.length);
+  return worst ? [{ label: 'Practice the hardest part', under: `${worst.name}: you missed ${worst.missed} of ${plural(worst.reached, 'note')}`, go: () => drill(pick, song, diff, stems, worst) }] : [];
 }
 
 function modifierMenu(pick, song, at = 0) {
@@ -370,20 +478,34 @@ function singing(track, shift) {
 }
 
 let cheers = null;    // the crowd's sound, which goes on for a moment after the song
-async function play(pick, song, diff, stems) {
+let slow = {};        // the last part that was slowed down, for playing it again
+// part: only this part, to practice it. watch: the game plays it, to show how it goes.
+async function play(pick, song, diff, stems, part = null, watch = false) {
   jukebox.stop();
   show('loading', 'Loading…', []);
   try {
     stems ??= await pick.loadStems(song);
     await soundOn();
-    if (!modifiers.casual) await Cheers.ready();
+    if (!modifiers.casual && !part) await Cheers.ready();
   } catch (e) { return songMenu(`Couldn't play "${pick.name}": ${e.message}`); }
   if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
-  const notes = modifiers.apply(song.tracks[diff]), first = notes[0], ticks = lead ? countIn(song, first) : [];
-  const crowd = modifiers.casual ? null : new Crowd();
+  const all = modifiers.apply(song.tracks[diff]), notes = part ? within(all, part) : all, first = notes[0], ticks = lead ? countIn(song, first) : [];
+  const percent = part ? drilling.speed : SPEEDS.full, speed = percent / 100, end = part && Math.max(...notes.slice(-8).map(n => n.time + (n.len || 0))) + 0.6;
+  const crowd = modifiers.casual || part ? null : new Crowd();
   cheers?.stop(); cheers = crowd && await Cheers.start();
-  const player = new Player(stems, song.audioShift, Math.max(3, 1 - (ticks[0] ?? 0)));   // a slow count needs more time
-  player.tick(ticks);
+  const before = 2.5 * speed, cut = part ? Math.max(0, first.time + song.audioShift - before - 0.5) : 0;
+  if (speed < 1) {
+    const to = end + song.audioShift + 1;
+    if (slow.stems !== stems || slow.cut !== cut || slow.to !== to || slow.speed !== speed) {
+      show('loading', 'Slowing it down…', []);
+      await new Promise(r => setTimeout(r, 30));      // so that this is on screen
+      slow = { stems, cut, to, speed, sound: await slowed(stems, cut, to, speed) };
+    }
+  }
+  const player = speed < 1 ? new Player(slow.sound, song.audioShift, before - first.time, false, 0.8, { speed, cut })
+    : new Player(stems, song.audioShift, part ? before - first.time : Math.max(3, 1 - (ticks[0] ?? 0)));   // a slow count needs more time
+  if (part && drilling.ticks) { const beats = song.beats.filter(b => b.time > first.time - before + 0.05 && b.time < end); player.tick(beats.map(b => b.time), i => beats[i].measure, 0.4); }
+  if (lead) player.tick(ticks);
   const engine = lead ? new LeadEngine(notes, {
     hit: (n, t, how, moved) => {
       const right = how !== 'wrong';
@@ -397,7 +519,7 @@ async function play(pick, song, diff, stems) {
     hit: (n, t, how) => { crowd?.add(1); player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); },
     miss: (n, t) => { crowd?.add(0, 1, n.tried === 'unstrummed'); player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
     overstrum: t => { crowd?.add(0, 0.5); player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
-  }, modifiers.rules);
+  }, watch ? {} : { ...modifiers.rules, speed, window: RULES.window * speed, strumLeniency: RULES.strumLeniency * speed });
   engine.setFrets(input.buttons & 31, -10);
   engine.whammy = engine.whammyMark = input.whammy;
   timingShown = -1;
@@ -405,12 +527,13 @@ async function play(pick, song, diff, stems) {
   view.load({ ...song, notes });
   // Not in "You lead": a drummer who's about to hit something would show when to play.
   view.band = bandOn && !lead ? view.band?.where === (crowd ? 'stage' : 'garage') ? view.band : new Band(crowd ? 'stage' : 'garage') : null;
-  view.band?.load(song, notes, song.end, singing(stems.vocals, song.audioShift));
-  game = { pick, song, diff, label: modifiers.label(diff), mods: modifiers.names, stems, player, engine, end: Math.max(song.end + 1.5, player.duration), lead, ticks, crowd, partEnds: crowd ? partEnds(song, notes) : [] };
+  view.band?.load(song, all, song.end, singing(stems.vocals, song.audioShift));
+  game = { pick, song, diff, part, watch, speed: percent, label: modifiers.label(diff), mods: modifiers.names, sign: [part && `${watch ? 'Watch' : 'Practice'}: ${part.name}${speed < 1 ? ` ${atSpeed(percent)}` : ''}`, modifiers.names].filter(Boolean).join(', '), stems, player, engine,
+    end: part ? end : Math.max(song.end + 1.5, player.duration), lead, ticks, crowd, partEnds: crowd ? partEnds(song, notes) : [] };
   [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
-  $('mods').textContent = game.mods;
+  $('mods').textContent = game.sign;
   show('playing', '', []);
-  if (lead) return;                                   // the debugging tools only know the normal rules
+  if (lead || part) return;                           // the debugging tools only know whole songs with the normal rules
   telemetry.start({ song: pick.name, difficulty: game.label, offsetMs: offset, lookMs: look, view: chosen.id, display: view.info,
     notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, whammy: engine.whammy, padMap: input.padId && mapping.pad(input.padId), rules: engine.rules,
     beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
@@ -579,17 +702,18 @@ async function pause() {
   if (screen !== 'playing') return;
   telemetry.flush(now(), state()); telemetry.pause();
   show('paused', 'Paused', [
-    { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, { label: 'Quit song', go: quit }]);
+    { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, ...(game.part ? [{ label: 'Pick another part', go: otherPart }] : []), { label: 'Quit song', go: quit }]);
   await ctx.suspend();
 }
 async function resume() {
   await ctx.resume();
   show('playing', '', []);
   telemetry.add('input', now(), { source: 'resume', was: game.engine.frets, now: input.buttons & 31 });
-  game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
+  if (!game.watch) game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
 }
-function restart() { const g = game; endRecording(false); g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
-function quit() { cheers?.stop(); endRecording(false); game.player.stop(); const { pick } = game; game = null; view.band = null; ctx.resume(); if (stage !== chosen) newStage(); songMenu('', pick); }
+function restart() { const g = game; endRecording(false); g.player.stop(); play(g.pick, g.song, g.diff, g.stems, g.part); }
+function leave() { const was = game; cheers?.stop(); endRecording(false); was.player.stop(); game = null; view.band = null; ctx.resume(); if (stage !== chosen) newStage(); return was; }
+function quit() { songMenu('', leave().pick); }
 
 function endRecording(finished) {
   const e = game.engine;
@@ -655,7 +779,7 @@ function booed() {
   endRecording(false);
   game.player.powerDown(); cheers.finish(0);
   $('stats').replaceChildren();
-  show('results', 'Booed off the stage', [{ label: 'Try again', go: restart }, { label: 'Pick another song', go: quit }],
+  show('results', 'Booed off the stage', [{ label: 'Try again', go: restart }, ...offerPractice(), { label: 'Pick another song', go: quit }],
     `You got ${far}% of the way through. ` + (game.lead ? 'Play closer to the beat, and don\'t keep them waiting.' : 'The crowd forgives a few misses, but not many in a row.')
     + ' To play without a crowd, turn on Casual under Modifiers.');
 }
@@ -675,7 +799,7 @@ function results() {
   drawStats(e);
   drawScores(scores.list(...song), place);
   show('results', `${place === 1 ? 'New high score: ' : ''}${Math.floor(e.score).toLocaleString()} points`, [
-    { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
+    { label: 'Play again', go: restart }, ...offerPractice(), { label: 'Pick another song', go: quit }],
     farewell() + `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
     + (e.errors.length ? ` ${game.mods === 'No strumming' ? 'Frets' : 'Strums'}: ${share.early}% early, ${share.onTime}% on time, ${share.late}% late, averaging ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : '')
     + (e.whammyPoints >= 1 ? ` Whammy bonus: ${Math.floor(e.whammyPoints)} points.` : '') + withModifiers());
@@ -685,7 +809,7 @@ const input = new Input(mapping, button => {
   useTouch(false);
   if (screen === 'tuning') return tuneButton(button);
   if (screen === 'playing') {
-    if (button === 5 || button === 6) game.engine.strum(now());
+    if ((button === 5 || button === 6) && !game.watch) game.engine.strum(now());
     if (button === 8) pause();
     return;
   }
@@ -698,19 +822,19 @@ const input = new Input(mapping, button => {
   else if (button === 4) rows[cursor].adjust?.(1);
   else if (button === 8) screen === 'paused' ? resume() : goBack?.();
 }, frets => {
-  if (screen === 'playing') game.engine.setFrets(frets, now());
+  if (screen === 'playing' && !game.watch) game.engine.setFrets(frets, now());
   if (screen === 'tuning') game.engine.setFrets(frets & 7, now()); // blue and orange move the notes
 },
 (source, was, held) => { if (screen === 'playing' || screen === 'tuning') telemetry.add('input', now(), { source, was, now: held }); },
 position => {
-  if (screen !== 'playing') return;
+  if (screen !== 'playing' || game.watch) return;
   game.engine.setWhammy(position, now());
   telemetry.add('whammy', now(), { position });
 }, offerSetUp,
 (held, pressed, ago, slid) => {
   if (screen === 'tuning' && pressed && !slid) return tuneButton(game.tuner.view === 'live' && pressed >= 8 ? pressed === 8 ? 3 : 4 : 6);
-  if (screen !== 'playing') return;
-  const t = now() - ago / 1000;
+  if (screen !== 'playing' || game.watch) return;
+  const t = now() - ago / 1000 * game.player.speed;
   if (slid) game.engine.slide(held, pressed, t);
   else pressed ? game.engine.tap(held, pressed, t) : game.engine.lift(held, t);
 });
@@ -791,14 +915,18 @@ $('back').onclick = () => { $('back').blur(); goBack?.(); }; // blur, so Enter d
 // Input and rules run faster than the screen redraws, for tighter timing.
 setInterval(() => {
   input.poll();
+  if (game?.again && screen === 'results') {
+    if (cursor) { game.again = 0; practiceResults(cursor); } else if (performance.now() > game.again) restart();
+  }
   if (screen !== 'playing' && screen !== 'tuning') return;
   const t = now();
+  if (game.watch) showHow(game.engine, t);
   game.engine.update(t);
   game.player.bend(game.engine.sustains.length ? game.engine.whammy : 0);
   if (game.lead && !game.engine.done) {
     // Silence takes as long as any sound to be heard, so ask for it that much sooner.
     if (t > game.engine.notes[game.engine.next].time + Math.max(0, FLOW - game.player.delay)) game.player.hush(true);
-  } else if (t > game.end) results();
+  } else if (t > game.end) game.part ? practiceDone() : results();
   if (screen === 'playing' && game.crowd) {
     const e = game.engine;
     if (game.lead && e.next > 0 && !e.done) game.crowd.wait(t - e.notes[e.next].time, t - (game.crowdAt ?? t));
@@ -807,6 +935,21 @@ setInterval(() => {
     if (game.crowd.gone) booed();
   }
 }, 4);
+
+// Plays each note right on time, for the player to watch.
+function showHow(e, t) {
+  for (let n; (n = e.notes[e.next]) && n.time <= t && n.state === 'waiting';) {
+    e.setFrets(n.mask, t);
+    if (n.state === 'waiting') e.strum(t);
+    if (n.state === 'waiting') break;
+  }
+}
+// The frets to light up: the player's, or those of the note being shown.
+function fretsNow(t) {
+  if (screen !== 'playing' || !game.watch) return input.buttons & 31;
+  const n = game.engine.notes[game.engine.next - 1];
+  return n && t < n.time + Math.max(0.12, n.len || 0) ? n.mask : 0;
+}
 
 // Replacing text makes the browser repaint, even when it's the same text.
 const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -840,8 +983,8 @@ function frame(ms) {
   const e = game?.engine;
   const began = performance.now();
   // Draw for the moment this frame was due, not when the code got to run: steadier movement.
-  const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
-  view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, input.buttons & 31, dt);
+  const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) * game.player.speed : 0;
+  view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, fretsNow(t), dt);
   if (screen === 'playing' && game.crowd) drawCrowd(game.crowd);
   if (moving) telemetry.frame(ms, performance.now() - began, now(), state);
   if (game?.lead) {

@@ -56,6 +56,8 @@
   .stat::after, .stat i { content: ''; position: absolute; left: 0; bottom: 3px; height: 3px; border-radius: 2px; } .stat::after { right: 0; background: #ffffff1a; }
   .stat i { z-index: 1; background: #8a8d99; } .perfect i { background: #4be070; }
   .slightlyEarly i, .missedEarly i, .tooEarly i, .farEarly i { background: #7db8ff; } .slightlyLate i, .missedLate i, .tooLate i, .farLate i { background: #ffb04d; }
+  .misses { grid-column: 1 / -1; } .misses div { position: relative; height: 26px; margin: 0 4px; border-bottom: 2px solid #5b5e6b; }
+  .misses u { position: absolute; bottom: 0; width: 1px; height: 26px; background: #5b5e6b; } .misses i { position: absolute; bottom: 0; width: 5px; height: 12px; margin-left: -2px; border-radius: 2px; background: #4be070; } .misses .missed { height: 24px; background: #ff5b54; }
   #stats ol { margin: 0; padding: 0; list-style: none; counter-reset: place; }
   #stats li { counter-increment: place; display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; border-radius: 6px; }
   #stats li::before { content: counter(place); color: #a4a7b3; } #stats li small { margin-left: auto; }
@@ -72,7 +74,7 @@
   #songLinks { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; } #songLinks[hidden] { display: none; }
   #songLinks > * { box-sizing: border-box; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px;
     font: inherit; font-weight: 600; white-space: nowrap; color: #e8e9ec; background: #23252e; border: 1px solid #5b5e6b; border-radius: 22px; cursor: pointer; text-decoration: none; }
-  @media (max-width: 760px) { #guitar > div { display: none; } }
+  @media (max-width: 760px) { #guitar > div { display: none; } body:not(.pads) #mods { bottom: calc(1vh + 64px); } }
   #back:hover, #songLinks > :hover { background: #35384a; } #back path, #songLinks path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   #guitar { position: fixed; top: 16px; right: 20px; display: flex; align-items: center; gap: 12px; text-align: right; color: #e8e9ec; }
   #guitar small { display: block; color: #c3c5ce; } #guitar svg { overflow: visible; }
@@ -160,7 +162,7 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/audio.js": "./src/audio.js?v=3bbcef8ead",
+    "./src/audio.js": "./src/audio.js?v=d67f5734cd",
     "./src/band.js": "./src/band.js?v=444419c016",
     "./src/blocks.js": "./src/blocks.js?v=c4cad20fbf",
     "./src/blurbs.js": "./src/blurbs.js?v=0737d1ac2b",
@@ -170,7 +172,7 @@
     "./src/crowd.js": "./src/crowd.js?v=5e55fcbb72",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
     "./src/dinos.js": "./src/dinos.js?v=e82271bdfc",
-    "./src/engine.js": "./src/engine.js?v=059787d1be",
+    "./src/engine.js": "./src/engine.js?v=125cb1359c",
     "./src/forest.js": "./src/forest.js?v=f91f615308",
     "./src/included.js": "./src/included.js?v=16a8249b4a",
     "./src/input.js": "./src/input.js?v=d7e127f3d5",
@@ -178,13 +180,14 @@
     "./src/lead.js": "./src/lead.js?v=6359fd6116",
     "./src/library.js": "./src/library.js?v=62064622b7",
     "./src/listen.js": "./src/listen.js?v=94ec934f63",
-    "./src/main.js": "./src/main.js?v=7f915589ad",
+    "./src/main.js": "./src/main.js?v=4fdb4247cc",
     "./src/mapping.js": "./src/mapping.js?v=ceefd56902",
     "./src/modifiers.js": "./src/modifiers.js?v=38c3cbe20a",
     "./src/notation.js": "./src/notation.js?v=16e700ffb8",
     "./src/orbit.js": "./src/orbit.js?v=aff74d45c8",
     "./src/phrases.js": "./src/phrases.js?v=2d461a185f",
     "./src/pile.js": "./src/pile.js?v=166e20c3af",
+    "./src/practice.js": "./src/practice.js?v=de02487353",
     "./src/render.js": "./src/render.js?v=1a42bdf8ab",
     "./src/road.js": "./src/road.js?v=d055e772c7",
     "./src/saved.js": "./src/saved.js?v=3193ad041a",
@@ -194,6 +197,7 @@
     "./src/shots.js": "./src/shots.js?v=39c6a7af80",
     "./src/shouts.js": "./src/shouts.js?v=af66e4cce1",
     "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",
+    "./src/stretch.js": "./src/stretch.js?v=54dc3cbca3",
     "./src/telemetry.js": "./src/telemetry.js?v=7c7997858e",
     "./src/touch.js": "./src/touch.js?v=52c6d2d4b9",
     "./src/tune.js": "./src/tune.js?v=5c2f448cbf",

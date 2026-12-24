@@ -4,16 +4,19 @@ import { Engine } from '../src/engine.js';
 const STEP = 0.004; // seconds, how often the game itself updates the rules
 
 // recording = what serve.py returns for /debug/recording
-export function replay({ info, inputs, end }, { rules, shift = 0, until = end, on } = {}) {
+export function replay({ info, inputs, whammy = [], end }, { rules, shift = 0, until = end, on } = {}) {
   const engine = new Engine(info.notes.map(([time, mask, kind, len]) => ({ time, mask, kind, len })), on, rules);
   const held = { guitar: info.frets ?? 0, keyboard: 0 };
   let last = Math.min(-3, inputs[0]?.song ?? 0), buttons = held.guitar;
   engine.setFrets(buttons & 31, last);
+  engine.whammy = engine.whammyMark = info.whammy ?? 0;
+  const all = [...inputs, ...whammy.map(([song, position]) => ({ song, position }))].sort((a, b) => a.song - b.song);
   const runTo = t => { while (last + STEP < t) engine.update(last += STEP); last = Math.max(last, t); };
-  for (const x of inputs) {
+  for (const x of all) {
     const t = x.song + shift;
     if (t > until) break;
     runTo(t);
+    if (x.position !== undefined) { engine.setWhammy(x.position, last); continue; }
     if (x.source === 'resume') { held.guitar = x.now; held.keyboard = 0; } else held[x.source] = x.now;
     const now = held.guitar | held.keyboard, pressed = x.source === 'resume' ? 0 : now & ~buttons;
     buttons = now;

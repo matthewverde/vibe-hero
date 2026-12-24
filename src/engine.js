@@ -4,8 +4,11 @@ export const RULES = {
   window: WINDOW,
   strumLeniency: 0.05,              // strum may come slightly before the frets
   hammerOnsNeedStreak: true,        // after a mistake, the next note must be strummed
+  whammyBonus: 0.25,                // extra share of a held note's points while the whammy bar is moving
 };
 const SUSTAIN_POINTS = 50;          // per second
+const WHAMMY_MOVE = 0.2;            // how far the bar must move (0-1) to count, so tiny trembles don't
+const WHAMMY_LASTS = 0.3;           // seconds each movement keeps counting
 
 const count = m => { let n = 0; for (; m; m &= m - 1) n++; return n; };
 
@@ -29,6 +32,8 @@ export class Engine {
     this.next = 0;                  // first note not yet hit or missed
     this.frets = 0;
     this.score = 0; this.streak = 0; this.best = 0; this.hits = 0; this.overstrums = 0;
+    this.whammy = 0;                // bar position, 0 (resting) to 1
+    this.whammyMark = 0; this.whammyUntil = -Infinity; this.whammyPoints = 0;
     this.timed = 0; this.totalError = 0; // strums that were meant for a note, and how far off they were
     this.sustains = [];
     this.strumAt = null;            // a strum still waiting for the right frets
@@ -66,6 +71,18 @@ export class Engine {
     if (n && Math.abs(n.time - t) <= this.rules.window) this.#tryLegato(n, t);
   }
 
+  // Only moving the bar counts, not keeping it pressed.
+  setWhammy(position, t) {
+    this.update(t);
+    this.whammy = position;
+    if (Math.abs(position - this.whammyMark) < WHAMMY_MOVE) return;
+    this.whammyMark = position;
+    this.whammyUntil = t + WHAMMY_LASTS;
+  }
+
+  // Whether the bar is being used on a held note right now.
+  get whammying() { return this.sustains.length > 0 && this.time <= this.whammyUntil; }
+
   strum(t) {
     this.update(t);
     if (this.strumAt !== null) this.#overstrum(t);       // the previous strum never matched
@@ -86,7 +103,11 @@ export class Engine {
       const ok = s.mask ? (this.frets & s.mask) === s.mask : this.frets === 0;
       if (!ok) { s.sustaining = false; return false; }
       const from = Math.max(s.held, 0), to = Math.min(s.len, Math.max(0, t - s.time));
-      if (to > from) { this.score += (to - from) * SUSTAIN_POINTS * this.multiplier; s.held = to; }
+      if (to > from) {
+        const points = (to - from) * SUSTAIN_POINTS * this.multiplier;
+        const extra = t <= this.whammyUntil ? points * this.rules.whammyBonus : 0;
+        this.score += points + extra; this.whammyPoints += extra; s.held = to;
+      }
       return s.sustaining = s.held < s.len;
     });
     if (dt || this.time === -Infinity) this.time = t;

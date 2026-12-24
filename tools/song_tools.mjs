@@ -8,7 +8,7 @@ import { openSng } from '../src/sng.js';
 import { perfectRun, replay } from './replay.js';
 
 const percent = (a, b) => b ? Math.round(1000 * a / b) / 10 : null;
-const result = e => ({ hits: e.hits, notesPassed: e.next, percent: percent(e.hits, e.next), bestStreak: e.best, overstrums: e.overstrums, score: Math.floor(e.score), breakdown: e.breakdown });
+const result = e => ({ hits: e.hits, notesPassed: e.next, percent: percent(e.hits, e.next), bestStreak: e.best, overstrums: e.overstrums, score: Math.floor(e.score), whammyPoints: Math.floor(e.whammyPoints), breakdown: e.breakdown });
 
 function replayBoth({ recording, rules, shift }) {
   return { sameRules: result(replay(recording)), changedRules: result(replay(recording, { rules, shift })) };

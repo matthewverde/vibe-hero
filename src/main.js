@@ -93,10 +93,11 @@ async function play(pick, song, diff, stems) {
     overstrum: t => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
   });
   engine.setFrets(input.buttons & 31, -10);
+  engine.whammy = engine.whammyMark = input.whammy;
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
   telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
-    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, rules: engine.rules,
+    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, whammy: engine.whammy, rules: engine.rules,
     beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
 }
 
@@ -278,7 +279,8 @@ function results() {
   show('results', `${Math.floor(e.score).toLocaleString()} points`, [
     { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
     `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
-    + (e.timed ? ` Your strums averaged ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : ''));
+    + (e.timed ? ` Your strums averaged ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : '')
+    + (e.whammyPoints >= 1 ? ` Whammy bonus: ${Math.floor(e.whammyPoints)} points.` : ''));
 }
 
 const input = new Input(button => {
@@ -298,7 +300,12 @@ const input = new Input(button => {
   if (screen === 'playing') game.engine.setFrets(frets, now());
   if (screen === 'tuning') game.engine.setFrets(frets & 7, now()); // blue and orange move the notes
 },
-(source, was, held) => { if (screen === 'playing' || screen === 'tuning') telemetry.add('input', now(), { source, was, now: held }); });
+(source, was, held) => { if (screen === 'playing' || screen === 'tuning') telemetry.add('input', now(), { source, was, now: held }); },
+position => {
+  if (screen !== 'playing') return;
+  game.engine.setWhammy(position, now());
+  telemetry.add('whammy', now(), { position });
+});
 
 let fromFolder = [], saved = [];
 function refresh(note, select) {
@@ -363,6 +370,7 @@ setInterval(() => {
   if (screen !== 'playing' && screen !== 'tuning') return;
   const t = now();
   game.engine.update(t);
+  game.player.bend(game.engine.sustains.length ? game.engine.whammy : 0);
   if (t > game.end) results();
 }, 4);
 

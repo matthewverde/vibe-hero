@@ -145,7 +145,7 @@ export class Renderer {
             if (to > from) {
               const m = bar.take();
               m.material = this.tails[color];
-              m.position.set(x, 0, (z(from) + z(to)) / 2); m.scale.set(n.sustaining ? 0.3 : 0.18, 0.04, (to - from) * SPEED);
+              m.position.set(x, 0, (z(from) + z(to)) / 2); m.scale.set(n.sustaining ? 0.3 + 0.35 * engine.whammy : 0.18, 0.04, (to - from) * SPEED);
             }
           }
           if (n.state === 'hit' || n.time < t - BEHIND) continue;
@@ -159,7 +159,7 @@ export class Renderer {
             m.children[0].visible = !!marker; if (marker) m.children[0].material = marker;
           }
         }
-        if (n.sustaining) this.targets.forEach((g, i) => { if (!n.mask || n.mask >> i & 1) g.heat = Math.max(g.heat, 0.55); });
+        if (n.sustaining) this.targets.forEach((g, i) => { if (!n.mask || n.mask >> i & 1) g.heat = Math.max(g.heat, engine.whammying ? 1 : 0.55); });
       }
     }
     for (const p of pools) p.hide();

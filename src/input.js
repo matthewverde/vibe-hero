@@ -5,8 +5,9 @@ const KEYS = { KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyG: 4,
   ArrowUp: 5, ArrowDown: 6, Enter: 6, Escape: 8, Minus: 7 };
 
 export class Input {
-  constructor(onPress, onFrets, onChange) {
-    this.onPress = onPress; this.onFrets = onFrets; this.onChange = onChange;
+  constructor(onPress, onFrets, onChange, onWhammy) {
+    this.onPress = onPress; this.onFrets = onFrets; this.onChange = onChange; this.onWhammy = onWhammy;
+    this.whammy = 0;               // 0 (resting) to 1
     this.pad = 0; this.lastKeys = 0;
     this.keys = 0; this.keyCodes = new Set();
     this.buttons = 0; this.connected = false;
@@ -35,6 +36,8 @@ export class Input {
     if (pad) for (let i = 0; i < 9; i++) if (pad.buttons[i]?.pressed) held |= 1 << i;
     if (held !== this.pad) { this.onChange?.('guitar', this.pad, held); this.pad = held; }
     if (this.keys !== this.lastKeys) { this.onChange?.('keyboard', this.lastKeys, this.keys); this.lastKeys = this.keys; }
+    const whammy = pad?.axes[2] === undefined ? 0 : Math.round((pad.axes[2] + 1) * 50) / 100; // sent as -1 to 1
+    if (whammy !== this.whammy) { this.whammy = whammy; this.onWhammy?.(whammy); }
     const now = this.keys | held;
     const was = this.buttons;
     if (now === was) return;

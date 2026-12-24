@@ -73,6 +73,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `tools/replay.js`, `song_tools.mjs`, `shot.html` | Replays, song checks and screenshots, using the game's own code |
 
 The only controller recognised so far is the Raspberry Pi Pico guitar adapter
-(USB vendor ID `2E8A`). Star power and whammy effects aren't supported yet.
+(USB vendor ID `2E8A`). The whammy bar bends the guitar and earns up to
+25% more points on held notes while it moves. Star power isn't supported yet.
 
 Three.js is included in `vendor/` under its MIT licence.

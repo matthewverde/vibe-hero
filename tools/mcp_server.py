@@ -108,7 +108,7 @@ TOOLS = {   # name: (query for serve.py, or a function; description; arguments; 
                   {"from": {"type": "number", "description": "Start, in song seconds"}, "to": {"type": "number", "description": "End, in song seconds"}, **limit(200), **RUN}),
     "timing_test": ("timing", "Results of the Tune timing screen: strums to sound alone and picture alone, the gap between them, and the browser's audio delay. Audio delay is recorded for songs too.", RUN),
     "guitar_check": (lambda args: guitar.check(min(20, max(1, args.get("seconds", 5)))),
-                     "Whether the guitar is plugged in and getting through, and which buttons were pressed during the check. Works without the game. To test buttons, ask the player to press them all while it runs.",
+                     "Whether the guitar is plugged in and getting through, which buttons were pressed and how far the whammy bar moved during the check. Works without the game. To test them, ask the player to press everything while it runs.",
                      {"seconds": {"type": "number", "minimum": 1, "maximum": 20, "description": "How long to watch (default 5)"}}),
     "check_song": (lambda args: check(args["path"]), "Whether a downloaded song looks safe and playable: a Windows Defender scan, anything inside that doesn't belong, difficulties and note counts, and whether every note can be hit. Only reads the file.",
                    {"path": {"type": "string", "description": "Full path to a .sng file, or a folder holding one song"}}, ["path"]),

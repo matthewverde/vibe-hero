@@ -123,3 +123,21 @@ test('breakdown puts every note in one group', () => {
   assert.deepEqual(e.breakdown, { perfect: 2, slightlyEarly: 1, slightlyLate: 2, withoutStrum: 1,
     missedEarly: 1, missedLate: 1, missedFrets: 1, missedUnstrummed: 1, missedSkipped: 2 });
 });
+
+test('moving the whammy bar on a held note earns 25% more; holding it still or using it elsewhere earns nothing', () => {
+  const play = position => {
+    const e = new Engine([N(1, 1, 'strum', 2)]);
+    e.setFrets(1, 0.5);
+    for (let t = 0.504; t < 1; t += 0.004) e.setWhammy(position(t), t);
+    e.strum(1);
+    for (let t = 1.004; t < 3.1; t += 0.004) e.setWhammy(position(t), t);
+    return e;
+  };
+  const still = play(() => 0), wiggle = play(t => Math.round(4.5 + 4.5 * Math.sin(t * 25)) / 9);
+  assert.equal(Math.round(still.score), 150);                  // 50 for the note, 100 for holding it
+  assert.ok(Math.abs(wiggle.score - 175) < 0.5, String(wiggle.score));
+  assert.ok(Math.abs(wiggle.whammyPoints - 25) < 0.5);
+  assert.equal(Math.round(play(() => 1).score), 150);          // pressed the whole time
+  assert.equal(Math.round(play(t => Math.round(t * 50) % 2 / 9).score), 150); // trembling
+  assert.equal(Math.round(play(t => t < 0.6 ? 1 : 1).whammyPoints), 0);
+});

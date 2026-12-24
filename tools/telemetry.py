@@ -272,7 +272,8 @@ class Recorder:
     def _recording(self, run, args):
         """Everything needed to play the run's input through the rules again."""
         return {"info": run.info, "end": run.syncs[-1][1] if run.syncs else 0, "summary": run.summary(),
-                "inputs": [{k: e[k] for k in ("song", "source", "was", "now")} for e in run.of("input")]}
+                "inputs": [{k: e[k] for k in ("song", "source", "was", "now")} for e in run.of("input")],
+                "whammy": [[e["song"], e["position"]] for e in run.of("whammy")]}
 
     def _status(self, run, args):
         last = next((e["state"] for e in reversed(run.events) if e.get("state")), {})

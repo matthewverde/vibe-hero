@@ -45,7 +45,9 @@ def judge(readings):
     for buttons, _ in readings:
         seen |= buttons
         always &= buttons
-    out = {"readings": len(readings), "buttonsSeen": names(seen), "buttonsNotPressed": names(0x1FF & ~seen)}
+    # 0 to 65535. Windows gives 32767 for every axis until the first real reading arrives.
+    whammy = [axes[2] for _, axes in readings if axes[:3] != (32767,) * 3] or [0]
+    out = {"whammyMovedPercent": round((max(whammy) - min(whammy)) / 655.35), "readings": len(readings), "buttonsSeen": names(seen), "buttonsNotPressed": names(0x1FF & ~seen)}
     # The joystick on a working guitar always trembles by a few steps, even untouched.
     if len(set(readings)) < 3:
         return {"working": False, "problem": "The adapter is plugged in, but nothing is changing. The guitar probably isn't getting through: "

@@ -10,7 +10,10 @@ export class Player {
     for (const [name, buffer] of Object.entries(stems)) {
       const src = new AudioBufferSourceNode(ctx, { buffer, loop });
       const gain = new GainNode(ctx, { gain: 0.8 });
-      src.connect(gain).connect(ctx.destination);
+      if (name === 'guitar' && Object.keys(stems).length > 1) { // for the whammy bar
+        this.wobble = new DelayNode(ctx, { maxDelayTime: 0.05 });
+        src.connect(gain).connect(this.wobble).connect(ctx.destination);
+      } else src.connect(gain).connect(ctx.destination);
       const at = this.zero - shift;
       if (at >= ctx.currentTime) src.start(at);
       else src.start(0, ctx.currentTime - at);
@@ -54,6 +57,14 @@ export class Player {
   guitar(on) {
     if (this.gains.guitar && Object.keys(this.gains).length > 1)
       this.gains.guitar.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.01);
+  }
+
+  // Bends the guitar as the whammy bar moves (0-1), if it is a separate track. A slightly
+  // changing delay shifts the pitch without letting the guitar drift out of time.
+  bend(amount) {
+    if (!this.wobble || amount === this.bent) return;
+    this.bent = amount;
+    this.wobble.delayTime.setTargetAtTime(amount * 0.009, ctx.currentTime, 0.04);
   }
 
   stop() { for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }

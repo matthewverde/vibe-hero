@@ -110,6 +110,9 @@ class Tests(unittest.TestCase):
         self.assertFalse(guitar.judge(still)["working"])
         trembling = [(b, (100 + i % 3,) * 6) for i, b in enumerate([0, G, G | DOWN, 0] * 9)]
         self.assertEqual(guitar.judge(trembling)["buttonsSeen"], ["green", "strum_down"])
+        self.assertEqual(guitar.judge(trembling)["whammyMovedPercent"], 0)
+        moved = [(0, (100, 100, z, 0, 0, 0)) for z in range(0, 65536, 5461)]
+        self.assertEqual(guitar.judge(moved)["whammyMovedPercent"], 100)
 
 
 if __name__ == "__main__":

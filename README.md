@@ -1,0 +1,32 @@
+# Fret game
+
+A five-fret guitar rhythm game that runs in the browser. It is a static site with
+no build step, and it plays Clone Hero song folders (`.chart` or `.mid` plus audio)
+straight from the player's computer. Nothing is uploaded.
+
+## Run it
+
+Double-click `play.bat`, or run `py serve.py`, then open http://127.0.0.1:8123.
+It needs a web server because browsers won't load JavaScript modules from `file://`.
+
+## Test it
+
+`npm test` (Node 20 or newer) checks the chart reader and the game rules.
+
+## Code
+
+| File | Job |
+|---|---|
+| `src/engine.js` | Game rules: hits, misses, hammer-ons, sustains, score |
+| `src/chart.js` | Reads `.chart`, `.mid` and `song.ini` |
+| `src/library.js` | Finds songs and their audio in a chosen folder |
+| `src/audio.js` | Plays the audio and provides the game clock |
+| `src/input.js` | Guitar and keyboard |
+| `src/render.js` | Draws the highway with Three.js |
+| `src/demo.js` | The built-in song |
+| `src/main.js` | Menus, and ties everything together |
+
+The only controller recognised so far is the Raspberry Pi Pico guitar adapter
+(USB vendor ID `2E8A`). `.sng` songs, star power and whammy effects aren't supported yet.
+
+Three.js is included in `vendor/` under its MIT licence.

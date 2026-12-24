@@ -1,0 +1,109 @@
+// The game rules. No graphics, audio or browser code, so it can be tested alone.
+export const WINDOW = 0.07;         // seconds either side of a note
+const STRUM_LENIENCY = 0.05;        // strum may come slightly before the frets
+const SUSTAIN_POINTS = 50;          // per second
+
+const count = m => { let n = 0; for (; m; m &= m - 1) n++; return n; };
+
+export function matches(held, mask) {
+  if (count(mask) !== 1) return held === mask;         // chords and open notes: exact
+  return (held & mask) !== 0 && held < mask * 2;       // singles: lower frets may be held
+}
+
+export class Engine {
+  constructor(notes, on = {}) {
+    this.notes = notes.map(n => ({ ...n, state: 'waiting', held: 0 })); // waiting | hit | missed
+    this.on = on;
+    this.next = 0;                  // first note not yet hit or missed
+    this.frets = 0;
+    this.score = 0; this.streak = 0; this.best = 0; this.hits = 0; this.overstrums = 0;
+    this.sustains = [];
+    this.strumAt = null;            // a strum still waiting for the right frets
+    this.freshFrets = false;        // frets changed since the last hit
+    this.freeStrumUntil = -1;       // strumming a note already hit as a hammer-on is fine
+    this.time = -Infinity;
+  }
+
+  get multiplier() { return Math.min(4, 1 + Math.floor(this.streak / 10)); }
+
+  setFrets(mask, t) {
+    this.update(t);
+    if (mask === this.frets) return;
+    this.frets = mask;
+    this.freshFrets = true;
+    if (this.strumAt !== null && this.#tryHit(t)) { this.strumAt = null; return; }
+    const n = this.notes[this.next];
+    if (n && Math.abs(n.time - t) <= WINDOW) this.#tryLegato(n, t);
+  }
+
+  strum(t) {
+    this.update(t);
+    if (this.strumAt !== null) this.#overstrum();       // the previous strum never matched
+    if (this.#tryHit(t)) return;
+    if (t <= this.freeStrumUntil) { this.freeStrumUntil = -1; return; }
+    this.strumAt = t;
+  }
+
+  update(t) {
+    const dt = Math.max(0, Math.min(t - this.time, 1));
+    if (this.strumAt !== null && t > this.strumAt + STRUM_LENIENCY) this.#overstrum();
+    let n;
+    while ((n = this.notes[this.next]) && n.time < t - WINDOW) this.#miss(n);
+    // Frets already in place for a hammer-on: take it as the note arrives.
+    if (n && this.freshFrets && n.time <= t) this.#tryLegato(n, t);
+
+    this.sustains = this.sustains.filter(s => {
+      const ok = s.mask ? (this.frets & s.mask) === s.mask : this.frets === 0;
+      if (!ok) { s.sustaining = false; return false; }
+      const from = Math.max(s.held, 0), to = Math.min(s.len, Math.max(0, t - s.time));
+      if (to > from) { this.score += (to - from) * SUSTAIN_POINTS * this.multiplier; s.held = to; }
+      return s.sustaining = s.held < s.len;
+    });
+    if (dt || this.time === -Infinity) this.time = t;
+  }
+
+  #tryLegato(n, t) {
+    if (n.kind === 'strum' || (n.kind === 'hopo' && this.streak === 0)) return;
+    if (!matches(this.frets, n.mask)) return;
+    this.#hit(n);
+    this.freeStrumUntil = t + WINDOW;
+  }
+
+  #tryHit(t) {
+    for (let i = this.next; i < this.notes.length && this.notes[i].time <= t + WINDOW; i++) {
+      if (!matches(this.frets, this.notes[i].mask)) continue;
+      while (this.next < i) this.#miss(this.notes[this.next]);
+      this.#hit(this.notes[i]);
+      return true;
+    }
+    return false;
+  }
+
+  #hit(n) {
+    this.next++;
+    n.state = 'hit';
+    this.hits++;
+    this.best = Math.max(this.best, ++this.streak);
+    this.score += 50 * Math.max(1, count(n.mask)) * this.multiplier;
+    this.freshFrets = false;
+    this.freeStrumUntil = -1;
+    if (n.len) { n.sustaining = true; this.sustains.push(n); }
+    this.on.hit?.(n);
+  }
+
+  #miss(n) {
+    this.next++;
+    n.state = 'missed';
+    this.streak = 0;
+    this.on.miss?.(n);
+  }
+
+  #overstrum() {
+    this.strumAt = null;
+    this.streak = 0;
+    this.overstrums++;
+    for (const s of this.sustains) s.sustaining = false;
+    this.sustains = [];
+    this.on.overstrum?.();
+  }
+}

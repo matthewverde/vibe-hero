@@ -1,0 +1,142 @@
+// Draws the note highway. Reads game state, never changes it.
+import * as THREE from '../vendor/three.module.min.js';
+
+export const COLORS = [0x35c759, 0xff4b45, 0xffd52e, 0x4a9bff, 0xff9626];
+const OPEN = 0xb56bff, DEAD = 0x44464e;
+const SPEED = 9, AHEAD = 2.8, BEHIND = 0.35;   // units per second, seconds, seconds
+const laneX = i => (i - 2) * 1.1;
+
+export class Renderer {
+  constructor(canvas) {
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x101116);
+    this.scene.fog = new THREE.Fog(0x101116, 16, 27);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 60);
+    this.camera.position.set(0, 5.2, 5.4);
+    this.camera.lookAt(0, 0, -5.2);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(-3, 8, 5);
+    this.scene.add(sun, new THREE.AmbientLight(0xffffff, 1.1));
+
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const flat = (color, opts = {}) => new THREE.MeshBasicMaterial({ color, ...opts });
+    const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z); m.scale.set(sx, sy, sz); this.scene.add(m);
+      return m;
+    };
+    add(box, flat(0x1a1b22), 0, -0.1, -11, 5.8, 0.1, 30);
+    for (const x of [-2.95, 2.95]) add(box, flat(0x8a8d99), x, 0, -11, 0.08, 0.14, 30);
+    for (let i = 0; i < 5; i++) add(box, flat(0x33353f), laneX(i), -0.04, -11, 0.04, 0.02, 30);
+
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = c.height = 128;
+    const fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    fade.addColorStop(0, '#fff'); fade.addColorStop(0.45, '#888'); fade.addColorStop(1, '#000');
+    g.fillStyle = fade; g.fillRect(0, 0, 128, 128);
+    const soft = new THREE.CanvasTexture(c);
+
+    this.targets = COLORS.map((color, i) => {
+      add(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 40), flat(0x0b0c10), laneX(i), 0, 0);
+      const ring = add(new THREE.TorusGeometry(0.46, 0.06, 12, 40), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.3 }), laneX(i), 0.05, 0);
+      ring.rotation.x = Math.PI / 2;
+      const cap = add(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 32), flat(color), laneX(i), 0.04, 0);
+      const glow = add(new THREE.CircleGeometry(1.5, 40), flat(color, { map: soft, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), laneX(i), 0.3, 0);
+      glow.rotation.x = -Math.PI / 2;
+      return { ring, cap, glow, heat: 0 };
+    });
+
+    const gem = new THREE.CylinderGeometry(0.38, 0.46, 0.2, 32);
+    const top = new THREE.CylinderGeometry(0.2, 0.2, 0.08, 24);
+    const lit = color => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 });
+    this.mats = Object.fromEntries([...COLORS, OPEN, DEAD].map(c => [c, lit(c)]));
+    this.tails = Object.fromEntries([...COLORS, OPEN, DEAD].map(c => [c, flat(c)]));
+    const dark = flat(0x15161b), white = flat(0xffffff);
+    const pool = make => {
+      const list = []; let used = 0;
+      return { take: () => { const m = list[used] ?? (list.push(make()), this.scene.add(list[used]), list[used]); used++; m.visible = true; return m; },
+               reset: () => { used = 0; }, hide: () => { for (let i = used; i < list.length; i++) list[i].visible = false; } };
+    };
+    this.pools = {
+      gem: pool(() => { const m = new THREE.Mesh(gem); m.add(new THREE.Mesh(top)); m.children[0].position.y = 0.1; return m; }),
+      bar: pool(() => new THREE.Mesh(box)),
+      beat: pool(() => new THREE.Mesh(box)),
+    };
+    // Marker on each note: dark = strum, white = hammer-on, none = tap.
+    this.markers = { strum: dark, hopo: white, tap: null };
+    this.beatMats = [flat(0x2c2e37), flat(0x5b5e6b)];
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  resize() {
+    this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.gl.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / innerHeight;
+    // Keep the whole highway in view on narrow windows.
+    this.camera.fov = Math.min(95, 50 * Math.max(1, 1.15 / this.camera.aspect));
+    this.camera.updateProjectionMatrix();
+  }
+
+  flash(mask) {
+    this.targets.forEach((t, i) => { if (!mask || mask >> i & 1) t.heat = 1; });
+  }
+
+  draw(t, engine, beats, frets, dt) {
+    const { gem, bar, beat } = this.pools;
+    for (const p of [gem, bar, beat]) p.reset();
+    if (engine) {
+      const z = time => -(time - t) * SPEED;
+      for (const b of visible(beats, t)) {
+        const m = beat.take();
+        m.material = this.beatMats[+b.measure];
+        m.position.set(0, -0.035, z(b.time)); m.scale.set(5.8, 0.01, b.measure ? 0.07 : 0.04);
+      }
+      for (const n of engine.notes) {
+        if (n.time > t + AHEAD) break;
+        if (n.time + n.len < t - BEHIND) continue;
+        const dead = n.state === 'missed' || (n.state === 'hit' && !n.sustaining);
+        const lanes = n.mask ? [0, 1, 2, 3, 4].filter(i => n.mask >> i & 1) : [null];
+        for (const i of lanes) {
+          const color = dead ? DEAD : i === null ? OPEN : COLORS[i], x = i === null ? 0 : laneX(i);
+          if (n.len && !(n.state === 'hit' && n.held >= n.len)) {
+            const from = n.sustaining ? t : Math.max(n.time, t - BEHIND), to = Math.min(n.time + n.len, t + AHEAD);
+            if (to > from) {
+              const m = bar.take();
+              m.material = this.tails[color];
+              m.position.set(x, 0, (z(from) + z(to)) / 2); m.scale.set(n.sustaining ? 0.3 : 0.18, 0.04, (to - from) * SPEED);
+            }
+          }
+          if (n.state === 'hit' || n.time < t - BEHIND) continue;
+          if (i === null) {
+            const m = bar.take();
+            m.material = this.mats[color];
+            m.position.set(0, 0.05, z(n.time)); m.scale.set(5.5, 0.14, 0.28);
+          } else {
+            const m = gem.take(), marker = this.markers[n.kind];
+            m.material = this.mats[color]; m.position.set(x, 0.1, z(n.time));
+            m.children[0].visible = !!marker; if (marker) m.children[0].material = marker;
+          }
+        }
+        if (n.sustaining) this.targets.forEach((g, i) => { if (!n.mask || n.mask >> i & 1) g.heat = Math.max(g.heat, 0.55); });
+      }
+    }
+    for (const p of [gem, bar, beat]) p.hide();
+    this.targets.forEach((g, i) => {
+      const down = frets >> i & 1;
+      g.cap.visible = !!down;
+      g.ring.material.emissiveIntensity = down ? 1 : 0.3;
+      g.heat = Math.max(0, g.heat - dt * 5);
+      g.glow.material.opacity = g.heat;
+      g.glow.scale.setScalar(0.5 + (1 - g.heat) * 0.5);
+    });
+    this.gl.render(this.scene, this.camera);
+  }
+}
+
+function* visible(list, t) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const m = lo + hi >> 1; if (list[m].time < t - BEHIND) lo = m + 1; else hi = m; }
+  for (; lo < list.length && list[lo].time < t + AHEAD; lo++) yield list[lo];
+}

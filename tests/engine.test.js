@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Engine, matches } from '../src/engine.js';
+
+const N = (time, mask, kind = 'strum', len = 0) => ({ time, mask, kind, len });
+
+test('fret matching', () => {
+  assert.ok(matches(0b00101, 0b00100));   // single, lower fret also held
+  assert.ok(!matches(0b01100, 0b00100));  // higher fret held
+  assert.ok(!matches(0b00111, 0b00011));  // chords are exact
+  assert.ok(matches(0, 0)); assert.ok(!matches(1, 0));
+});
+
+test('strum hit, timing window, and miss', () => {
+  const e = new Engine([N(1, 1), N(2, 2)]);
+  e.setFrets(1, 0.5); e.strum(1.06);
+  assert.equal(e.hits, 1);
+  e.setFrets(2, 1.5); e.strum(1.9); e.update(1.98); // too early: overstrum
+  assert.equal(e.overstrums, 1);
+  e.update(2.08);
+  assert.equal(e.notes[1].state, 'missed');
+});
+
+test('strum just before fretting still counts', () => {
+  const e = new Engine([N(1, 4)]);
+  e.strum(0.99); e.setFrets(4, 1.02); e.update(1.5);
+  assert.equal(e.hits, 1); assert.equal(e.overstrums, 0);
+});
+
+test('hammer-on needs a streak; tap does not; strumming one is not punished', () => {
+  const e = new Engine([N(1, 1), N(1.1, 2, 'hopo'), N(3, 4, 'hopo'), N(4, 8, 'tap')]);
+  e.setFrets(1, 0.9); e.strum(1); e.setFrets(2, 1.1);
+  assert.equal(e.hits, 2);
+  e.strum(1.12); e.update(1.5);
+  assert.equal(e.overstrums, 0);
+  e.strum(2); e.update(2.5);              // break the streak
+  e.setFrets(4, 3); e.update(3.5);
+  assert.equal(e.notes[2].state, 'missed');
+  e.setFrets(8, 3.8);                     // held early, taken when the note arrives
+  assert.equal(e.hits, 2);
+  e.update(4.001);
+  assert.equal(e.hits, 3);
+});
+
+test('holding one fret cannot play repeated notes without strumming', () => {
+  const e = new Engine([N(1, 1), N(1.1, 1, 'hopo')]);
+  e.setFrets(1, 0.9); e.strum(1); e.update(1.3);
+  assert.equal(e.hits, 1);
+});
+
+test('sustain scores while held and stops on release', () => {
+  const e = new Engine([N(1, 1, 'strum', 2)]);
+  e.setFrets(1, 0.9); e.strum(1); e.update(1.5); e.update(2);
+  assert.ok(Math.abs(e.score - 100) < 1e-6, String(e.score));
+  e.setFrets(0, 2); e.update(3);
+  assert.ok(Math.abs(e.score - 100) < 1e-6);
+  assert.equal(e.notes[0].sustaining, false);
+});
+
+test('multiplier rises every 10 notes to 4x', () => {
+  const e = new Engine(Array.from({ length: 40 }, (_, i) => N(i + 1, 1)));
+  e.setFrets(1, 0.5);
+  for (let i = 1; i <= 40; i++) e.strum(i);
+  assert.equal(e.streak, 40); assert.equal(e.multiplier, 4);
+});

@@ -1,0 +1,168 @@
+import { Engine } from './engine.js';
+import { Input } from './input.js';
+import { Player, ctx } from './audio.js';
+import { Renderer } from './render.js';
+import { findSongs } from './library.js';
+import { DIFFICULTIES } from './chart.js';
+import { demoSong } from './demo.js';
+
+const $ = id => document.getElementById(id);
+const view = new Renderer($('stage'));
+let songs = [demoSong];
+let game = null;      // { engine, player, song, pick, diff }
+let screen = 'songs'; // songs | difficulty | loading | playing | paused | results
+let rows = [], cursor = 0;
+
+// Milliseconds added to compensate for delay in the player's setup.
+let offset = Number(localStorage.getItem('offset')) || 0;
+const now = () => game.player.now() - offset / 1000;
+
+function show(name, title, items, note = '') {
+  screen = name; rows = items; cursor = 0;
+  $('menu').hidden = name === 'playing';
+  $('hud').hidden = name !== 'playing' && name !== 'paused';
+  $('title').textContent = title;
+  $('note').textContent = note;
+  $('list').replaceChildren(...items.map((item, i) => {
+    const b = document.createElement('button');
+    b.append(item.label);
+    if (item.detail) { const s = document.createElement('small'); s.textContent = item.detail; b.append(s); }
+    b.onclick = () => { cursor = i; item.go(); };
+    b.onfocus = () => { cursor = i; mark(); };
+    return b;
+  }));
+  $('tools').hidden = name !== 'songs';
+  mark();
+}
+
+function mark() {
+  [...$('list').children].forEach((b, i) => {
+    b.classList.toggle('on', i === cursor);
+    if (i === cursor) b.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function songMenu(note = '') {
+  show('songs', 'Pick a song', songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })), note);
+}
+
+async function choose(pick) {
+  show('loading', 'Loading…', []);
+  try {
+    const song = await pick.loadChart();
+    const diffs = DIFFICULTIES.filter(d => song.tracks[d]);
+    show('difficulty', pick.name, [
+      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes`, go: () => play(pick, song, d) })),
+      { label: 'Back', go: () => songMenu() },
+    ]);
+  } catch (e) { songMenu(`Couldn't open "${pick.name}": ${e.message}`); }
+}
+
+async function play(pick, song, diff, stems) {
+  show('loading', 'Loading…', []);
+  try {
+    stems ??= await pick.loadStems(song);
+    await soundOn();
+  } catch (e) { return songMenu(`Couldn't play "${pick.name}": ${e.message}`); }
+  if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+  const player = new Player(stems, song.audioShift);
+  const engine = new Engine(song.tracks[diff], {
+    hit: n => { player.guitar(true); view.flash(n.mask); },
+    miss: () => player.guitar(false),
+    overstrum: () => player.guitar(false),
+  });
+  engine.setFrets(input.buttons & 31, -10);
+  game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
+  show('playing', '', []);
+}
+
+// Browsers block sound until a click or key press; guitar buttons don't count.
+async function soundOn() {
+  ctx.resume();
+  await new Promise(r => setTimeout(r, 150));
+  if (ctx.state === 'running') return;
+  show('loading', 'Click or press any key', [], 'Your browser needs this once before it can play sound.');
+  await new Promise(done => {
+    const wake = () => ctx.resume();
+    const check = () => {
+      if (ctx.state !== 'running') return;
+      removeEventListener('pointerdown', wake); removeEventListener('keydown', wake);
+      ctx.removeEventListener('statechange', check);
+      done();
+    };
+    addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+    ctx.addEventListener('statechange', check);
+    check();
+  });
+}
+
+async function pause() {
+  if (screen !== 'playing') return;
+  show('paused', 'Paused', [
+    { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, { label: 'Quit song', go: quit }]);
+  await ctx.suspend();
+}
+async function resume() { await ctx.resume(); show('playing', '', []); }
+function restart() { const g = game; g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
+function quit() { game.player.stop(); game = null; ctx.resume(); songMenu(); }
+
+function results() {
+  const e = game.engine;
+  game.player.stop();
+  const pct = Math.floor(e.hits / e.notes.length * 100);
+  show('results', `${Math.floor(e.score).toLocaleString()} points`, [
+    { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
+    `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`);
+}
+
+const input = new Input(button => {
+  if (screen === 'playing') {
+    if (button === 5 || button === 6) game.engine.strum(now());
+    if (button === 8) pause();
+    return;
+  }
+  if (!rows.length) return;
+  if (button === 5) { cursor = (cursor + rows.length - 1) % rows.length; mark(); }
+  if (button === 6) { cursor = (cursor + 1) % rows.length; mark(); }
+  if (button === 0) rows[cursor].go();
+  if (button === 1 && screen === 'difficulty') songMenu();
+  if (button === 8 && screen === 'paused') resume();
+}, frets => { if (screen === 'playing') game.engine.setFrets(frets, now()); });
+
+$('folder').onchange = async e => {
+  const { songs: found, packed } = await findSongs(e.target.files);
+  e.target.value = '';
+  songs = [...found, demoSong];
+  let note = found.length ? `Found ${found.length} song${found.length === 1 ? '' : 's'}.` : 'No Clone Hero songs found in that folder.';
+  if (packed) note += ` Skipped ${packed} .sng file${packed === 1 ? '' : 's'}: only song folders work so far.`;
+  songMenu(note);
+};
+$('offset').value = offset;
+$('offset').oninput = e => { offset = Number(e.target.value) || 0; localStorage.setItem('offset', offset); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+// Input and rules run faster than the screen redraws, for tighter timing.
+setInterval(() => {
+  input.poll();
+  if (screen !== 'playing') return;
+  const t = now();
+  game.engine.update(t);
+  if (t > game.end) results();
+}, 4);
+
+let last = performance.now();
+function frame(ms) {
+  const dt = Math.min(0.1, (ms - last) / 1000); last = ms;
+  const e = game?.engine;
+  view.draw(e ? now() : 0, e, game?.song.beats, input.buttons & 31, dt);
+  if (e) {
+    $('score').textContent = Math.floor(e.score).toLocaleString();
+    $('streak').textContent = e.streak;
+    $('mult').textContent = e.multiplier + '×';
+  }
+  $('pad').textContent = input.connected ? 'Guitar connected' : 'Press a button on the guitar to connect it';
+  requestAnimationFrame(frame);
+}
+globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now() };
+songMenu();
+requestAnimationFrame(frame);

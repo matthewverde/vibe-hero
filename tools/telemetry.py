@@ -149,6 +149,9 @@ class Recorder:
         with self.lock:
             if self.runs:
                 run = self.runs[-1]
+                chosen = run.info.get("padMap")       # the player may have changed the buttons
+                if chosen:
+                    mask = sum(1 << i for i, b in enumerate(chosen) if b >= 0 and mask >> b & 1)
                 if run.driver_start is None:
                     run.driver_start = mask
                 elif mask != run.driver_mask(at):

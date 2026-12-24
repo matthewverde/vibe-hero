@@ -16,4 +16,5 @@ async function store(mode, use) {
 
 export const loadSaved = () => store('readonly', s => s.getAll());
 export const saveSong = file => store('readwrite', s => s.put(file, file.name));
+export const removeSaved = name => store('readwrite', s => s.delete(name));
 export const clearSaved = () => store('readwrite', s => s.clear());

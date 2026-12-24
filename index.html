@@ -19,10 +19,10 @@
   #menu { position: fixed; inset: 0; display: grid; place-content: safe center; overflow-y: auto; background: #101116cc; }
   #panel { width: min(520px, 90vw); } #panel.wide { width: min(860px, 90vw); }
   h1 { font-size: 34px; margin: 0 0 8px; } #note { color: #c3c5ce; min-height: 1.5em; margin: 0 0 16px; }
-  #list { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
-  #list button { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; text-align: left; font: inherit;
-    font-size: 19px; padding: 12px 16px; color: inherit; background: #23252e; border: 0; border-radius: 8px; cursor: pointer; }
-  #list button.on { background: #35c759; color: #0c1a10; outline: none; } small { font-size: 14px; opacity: .8; }
+  #list { display: grid; gap: 6px; max-height: max(180px, calc(100vh - 230px)); overflow-y: auto; }
+  #list .row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; text-align: left; font: inherit;
+    font-size: 19px; padding: 12px 16px; color: inherit; background: #23252e; border: 0; border-radius: 8px; }
+  #list button { cursor: pointer; } #list .row.on { background: #35c759; color: #0c1a10; outline: none; } small { font-size: 14px; opacity: .8; }
   #stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 28px; margin: 0 0 20px; font-variant-numeric: tabular-nums; }
   #stats h2 { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 18px; }
   .stat { position: relative; display: flex; justify-content: space-between; padding: 4px 0 9px; font-size: 15px; }
@@ -34,9 +34,13 @@
   #stats li { counter-increment: place; display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; border-radius: 6px; }
   #stats li::before { content: counter(place); color: #a4a7b3; } #stats li small { margin-left: auto; }
   #stats li.new { background: #35c75933; }
-  #tools { margin-top: 24px; display: grid; gap: 14px; color: #c3c5ce; }
-  #forget { justify-self: start; font: inherit; color: inherit; background: #23252e; border: 1px solid #5b5e6b; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-  #tools input { font: inherit; color: inherit; } #offset, #look { width: 70px; background: #23252e; border: 1px solid #5b5e6b; border-radius: 6px; padding: 4px 8px; }
+  #list .row > button { font: inherit; width: 34px; height: 30px; color: inherit; background: #0003; border: 1px solid currentColor; border-radius: 6px; cursor: pointer; }
+  .row > button:first-of-type { margin-left: auto; } div.row small { min-width: 64px; text-align: center; }
+  #guitar { position: fixed; top: 16px; right: 20px; display: flex; align-items: center; gap: 12px; text-align: right; color: #e8e9ec; }
+  #guitar small { display: block; color: #c3c5ce; } #guitar svg { overflow: visible; }
+  #guitar svg > circle { fill: #e5383b; stroke: #101116; stroke-width: 2; } #guitar.on svg > circle { fill: #2fae4f; }
+  #guitar path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  #guitar .yes, #guitar.on .no { display: none; } #guitar.on .yes { display: inline; }
   #help { color: #a4a7b3; font-size: 14px; line-height: 1.6; margin: 24px 0 0; }
   #tune { position: fixed; top: 0; left: 0; right: 0; padding: 24px; display: grid; justify-items: center; gap: 10px; text-align: center; background: #101116e6; }
   #tune h2 { margin: 0; font-size: 26px; } #tune p { margin: 0; max-width: 62ch; color: #c3c5ce; line-height: 1.5; }
@@ -60,16 +64,16 @@
 </div>
 <div id="menu"><div id="panel">
   <h1 id="title"></h1><p id="note" role="status"></p><div id="stats" hidden></div><div id="list"></div>
-  <div id="tools">
-    <label>Add .sng songs (or drag them here): <input id="sng" type="file" multiple></label>
-    <label>Add a songs folder: <input id="folder" type="file" webkitdirectory multiple></label>
-    <button id="forget" hidden>Remove saved songs</button>
-    <div>Timing:
-      <label>picture <input id="look" type="number" step="5" min="-300" max="300"> ms</label>,
-      <label>strums <input id="offset" type="number" step="5" min="-300" max="300"> ms</label></div>
-    <label><input id="smooth" type="checkbox"> Smooth edges (looks better, but needs a faster graphics chip)</label>
-  </div>
-  <p id="help"><span id="pad"></span><br>A thin colored line joining two notes means you can play the second without strumming.<br>Guitar: strum to move, green to select, plus to pause. Wiggle the whammy bar on held notes for extra points.<br>Keyboard: A S D F G for frets, up/down arrows to strum, Esc to pause.</p>
+  <input id="sng" type="file" multiple hidden><input id="folder" type="file" webkitdirectory multiple hidden>
+  <p id="help">Guitar: strum to move, green to select, red to go back, plus to pause.<br>Keyboard: A S D F G for frets, up and down arrows to strum, Esc to pause.<br>A thin colored line joining two notes means you can play the second without strumming.<br>Wiggle the whammy bar on held notes for extra points.</p>
+</div>
+<div id="guitar">
+  <div><span id="pad" role="status"></span><small id="padHelp"></small></div>
+  <svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true">
+    <g transform="rotate(45 24 24)" fill="#c3c5ce"><rect x="20.5" y="-6" width="7" height="8" rx="2"/><rect x="22.2" y="0" width="3.6" height="30"/>
+      <ellipse cx="24" cy="29" rx="8" ry="6"/><ellipse cx="24" cy="38" rx="11" ry="9"/><circle cx="24" cy="33" r="3.2" fill="#101116"/></g>
+    <circle cx="38" cy="38" r="9"/><path class="yes" d="M33.5 38.5l3 3 6-7"/><path class="no" d="M34.5 34.5l7 7m0-7l-7 7"/>
+  </svg>
 </div></div>
 <script type="importmap">
 {
@@ -78,11 +82,12 @@
     "./src/chart.js": "./src/chart.js?v=a42befd614",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
     "./src/engine.js": "./src/engine.js?v=df658c18e0",
-    "./src/input.js": "./src/input.js?v=e7e8e6e7ea",
+    "./src/input.js": "./src/input.js?v=54ecc3d80f",
     "./src/library.js": "./src/library.js?v=62064622b7",
-    "./src/main.js": "./src/main.js?v=4033d07e91",
-    "./src/render.js": "./src/render.js?v=a81d1a1acf",
-    "./src/saved.js": "./src/saved.js?v=c3568f453d",
+    "./src/main.js": "./src/main.js?v=318d2c2380",
+    "./src/mapping.js": "./src/mapping.js?v=26e0d775fb",
+    "./src/render.js": "./src/render.js?v=d454bede38",
+    "./src/saved.js": "./src/saved.js?v=3193ad041a",
     "./src/scores.js": "./src/scores.js?v=f277715eff",
     "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",
     "./src/telemetry.js": "./src/telemetry.js?v=7c7997858e",

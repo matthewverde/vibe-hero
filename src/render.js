@@ -76,7 +76,8 @@ export class Renderer {
     this.linkColors = [new THREE.Color(), new THREE.Color()];
     this.beatMats = [flat(0x2c2e37), flat(0x5b5e6b)];
     this.resize();
-    addEventListener('resize', () => this.resize());
+    this.onResize = () => this.resize();
+    addEventListener('resize', this.onResize);
   }
 
   get info() {
@@ -84,6 +85,8 @@ export class Renderer {
     return { gpu: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown',
              width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, smoothEdges: gl.getContextAttributes().antialias };
   }
+
+  dispose() { removeEventListener('resize', this.onResize); this.gl.dispose(); this.gl.forceContextLoss(); }
 
   resize() {
     this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));

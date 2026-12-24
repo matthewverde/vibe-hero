@@ -1,9 +1,10 @@
 import { Engine } from './engine.js';
 import { Input } from './input.js';
+import { Mapping, ACTIONS, keyName } from './mapping.js';
 import { Player, ctx } from './audio.js';
 import { Renderer } from './render.js';
 import { findSongs } from './library.js';
-import { loadSaved, saveSong, clearSaved } from './saved.js';
+import { loadSaved, saveSong, removeSaved, clearSaved } from './saved.js';
 import { DIFFICULTIES } from './chart.js';
 import { demoSong } from './demo.js';
 import { Telemetry, local } from './telemetry.js';
@@ -12,14 +13,15 @@ import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js
 
 const $ = id => document.getElementById(id);
 // Smoothing edges takes almost half the drawing time on integrated graphics, so it's optional.
-const smooth = localStorage.getItem('smooth') === '1';
-const view = new Renderer($('stage'), smooth);
+let smooth = localStorage.getItem('smooth') === '1';
+let view = new Renderer($('stage'), smooth);
 const telemetry = new Telemetry();
 const scores = new Scores(localStorage);
+const mapping = new Mapping(localStorage);
 let songs = [demoSong];
 let game = null;      // { engine, player, song, pick, diff }
-let screen = 'songs'; // songs | difficulty | loading | playing | paused | results | tuning | asking
-let rows = [], cursor = 0, quietUntil = 0;
+let screen = 'main';  // main | songs | difficulty | loading | playing | paused | results | tuning | asking | settings | timing | buttons | choosing | remove
+let rows = [], cursor = 0, quietUntil = 0, goBack = null;
 
 // Milliseconds that make up for delays in the player's setup. `offset` holds back the
 // timing of strums, `look` holds back the picture. Both are relative to the sound.
@@ -30,11 +32,12 @@ const seen = () => game.player.now() - look / 1000;
 function setTiming(newOffset, newLook) {
   offset = newOffset; look = newLook;
   localStorage.setItem('offset', offset); localStorage.setItem('look', look);
-  $('offset').value = offset; $('look').value = look;
 }
 
-function show(name, title, items, note = '') {
-  screen = name; rows = items; cursor = 0;
+// items: { label, detail?, go?, adjust? }. back adds a Back row, also reached with red.
+function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
+  if (back) items = [...items, { label: 'Back', go: back }];
+  screen = name; rows = items; cursor = Math.max(0, Math.min(at, items.length - 1)); goBack = back;
   $('menu').hidden = name === 'playing' || name === 'tuning';
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
@@ -42,32 +45,112 @@ function show(name, title, items, note = '') {
   $('title').textContent = title;
   $('note').textContent = note;
   $('list').replaceChildren(...items.map((item, i) => {
-    const b = document.createElement('button');
+    const b = document.createElement(item.adjust ? 'div' : 'button');
+    b.className = 'row';
     b.append(item.label);
     if (item.detail) { const s = document.createElement('small'); s.textContent = item.detail; b.append(s); }
-    b.onclick = () => { cursor = i; item.go(); };
-    b.onfocus = () => { cursor = i; mark(); };
+    if (item.adjust) for (const [text, name, by] of [['−', 'less', -1], ['+', 'more', 1]]) {
+      const step = document.createElement('button');
+      step.textContent = text; step.ariaLabel = `${item.label}: ${name}`; step.onclick = () => item.adjust(by);
+      by < 0 ? b.lastChild.before(step) : b.append(step);
+    }
+    if (item.go) b.onclick = () => { cursor = i; item.go(); };
+    b.onfocus = () => { cursor = i; mark(false); };
     return b;
   }));
+  $('help').hidden = name !== 'main';
   $('stats').hidden = name !== 'results';
-  $('help').hidden = name === 'results';
   $('panel').classList.toggle('wide', name === 'results');
-  $('tools').hidden = name !== 'songs';
   mark();
 }
 
-function mark() {
+function mark(scroll = true) {
   [...$('list').children].forEach((b, i) => {
     b.classList.toggle('on', i === cursor);
-    if (i === cursor) b.scrollIntoView({ block: 'nearest' });
+    if (i === cursor && scroll) b.scrollIntoView({ block: 'nearest' });
   });
 }
 
-function songMenu(note = '') {
-  show('songs', 'Pick a song', [
-    ...songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })),
-    { label: 'Tune timing', detail: 'Match the picture to the sound', go: () => tune() },
-  ], note);
+function mainMenu(at = 0) {
+  show('main', 'Guitar game', [{ label: 'Play', go: () => songMenu() }, { label: 'Settings', go: () => settings() }], '', { at });
+}
+
+function songMenu(note = '', select = null) {
+  show('songs', 'Pick a song', songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })),
+    note || (songs.length > 1 ? '' : 'You can add your own songs in Settings.'),
+    { back: () => mainMenu(), at: songs.findIndex(s => select && s.name === select.name && s.artist === select.artist) });
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function settings(at = 0, note = '') {
+  show('settings', 'Settings', [
+    { label: 'Song folder', detail: fromFolder.length ? `${folderName}, ${plural(fromFolder.length, 'song')}` : 'Choose a folder', go: () => pickFiles('folder') },
+    { label: 'Add songs', detail: '.sng files', go: () => pickFiles('sng') },
+    { label: 'Remove songs', detail: saved.length ? `${saved.length} saved` : 'None saved', go: () => saved.length ? removeMenu() : settings(2, 'There are no saved songs to remove.') },
+    { label: 'Smooth edges', detail: smooth ? 'On' : 'Off', go: () => { setSmooth(!smooth); settings(3, smooth ? 'Looks better, but needs a faster graphics chip.' : ''); } },
+    { label: 'Timing', detail: `Picture ${signed(look)}, strums ${signed(offset)}`, go: () => timingMenu() },
+    { label: 'Tune timing', detail: 'Measure it for me', go: () => tune() },
+    { label: 'Button mapping', go: () => buttonMenu() },
+  ], note, { back: () => mainMenu(1), at });
+}
+
+// Browsers only open the file window after a click or key press, not a guitar button.
+function pickFiles(id) {
+  if (navigator.userActivation && !navigator.userActivation.isActive)
+    return settings(cursor, 'Click this with the mouse, or use the keyboard: your browser needs that to open files.');
+  $(id).click();
+}
+
+// Edge smoothing is fixed when a canvas is first used, so this starts a new one.
+function setSmooth(on) {
+  smooth = on;
+  localStorage.setItem('smooth', on ? '1' : '0');
+  const old = $('stage'), canvas = old.cloneNode();
+  view.dispose();
+  old.replaceWith(canvas);
+  view = new Renderer(canvas, on);
+  scene = '';
+}
+
+function timingMenu(at = 0) {
+  const row = (label, value, i, set) => ({ label, detail: signed(value), adjust: by => { set(Math.max(-300, Math.min(300, value + by * 5))); timingMenu(i); } });
+  show('timing', 'Timing', [
+    row('Picture', look, 0, v => setTiming(offset, v)),
+    row('Strums', offset, 1, v => setTiming(v, look)),
+    { label: 'Set both to 0', go: () => { setTiming(0, 0); timingMenu(2); } },
+  ], 'Raise Picture if notes reach the rings before you hear them. Raise Strums if your hits count as late. Guitar: blue for less, orange for more.',
+  { back: () => settings(4), at });
+}
+
+function removeMenu() {
+  const ask = (what, go) => show('remove', `Remove ${what}?`, [{ label: 'Remove', go: async () => {
+    let note = 'Removed from this browser. Your original files are untouched.';
+    try { await go(); await readSaved(); } catch { note = "Couldn't remove that."; }
+    listSongs();
+    settings(2, note);
+  } }], 'This only removes the copy saved in this browser.', { back: () => removeMenu(), at: 1 });
+  show('remove', 'Remove songs', [
+    ...saved.map(s => ({ label: s.name, detail: s.artist, go: () => ask(`"${s.name}"`, () => removeSaved(s.file)) })),
+    ...(saved.length > 1 ? [{ label: 'Remove all', detail: plural(saved.length, 'song'), go: () => ask('all saved songs', clearSaved) }] : []),
+  ], '', { back: () => settings(2) });
+}
+
+function buttonMenu(at = 0, note = 'Select one, then press the guitar button or key you want for it.') {
+  const map = input.padId && mapping.pad(input.padId);
+  show('buttons', 'Button mapping', [
+    ...ACTIONS.map((label, i) => ({ label, go: () => chooseButton(i),
+      detail: [map ? map[i] >= 0 ? `Guitar button ${map[i] + 1}` : 'No guitar button' : '', 'Key ' + mapping.keysFor(i).map(keyName).join(' or ')].filter(Boolean).join(', ') })),
+    { label: 'Back to normal', detail: 'Undo all changes', go: () => { mapping.reset(); buttonMenu(9, 'All buttons and keys are back to normal.'); } },
+  ], note, { back: () => settings(6), at });
+}
+
+async function chooseButton(action) {
+  show('choosing', ACTIONS[action], [{ label: 'Cancel', go: () => input.cancelChoice() }], 'Press the guitar button or key you want for this.');
+  const choice = await input.choose();
+  if (choice?.key) mapping.setKey(choice.key, action);
+  else if (choice) mapping.setButton(choice.pad, action, choice.button);
+  input.settle();                                     // the chosen button is probably still held down
+  buttonMenu(action, choice ? `${ACTIONS[action]} is now ${choice.key ? 'key ' + keyName(choice.key) : 'guitar button ' + (choice.button + 1)}.` : undefined);
 }
 
 function best(...song) {
@@ -82,8 +165,7 @@ async function choose(pick) {
     const diffs = DIFFICULTIES.filter(d => song.tracks[d]);
     show('difficulty', pick.name, [
       ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${best(pick.name, d, song.tracks[d].length)}`, go: () => play(pick, song, d) })),
-      { label: 'Back', go: () => songMenu() },
-    ]);
+    ], '', { back: () => songMenu('', pick) });
   } catch (e) { songMenu(`Couldn't open "${pick.name}": ${e.message}`); }
 }
 
@@ -105,7 +187,7 @@ async function play(pick, song, diff, stems) {
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
   telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
-    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, whammy: engine.whammy, rules: engine.rules,
+    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, whammy: engine.whammy, padMap: input.padId && mapping.pad(input.padId), rules: engine.rules,
     beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
 }
 
@@ -186,7 +268,7 @@ function leaveTuning(note, timing = game.saved) {
   if (game.player.nodes.length) stopTuning();
   setTiming(timing.offset, timing.look);
   game = null;
-  songMenu(note);
+  settings(5, note);
 }
 function stopTuning() {
   telemetry.flush(now(), state()); telemetry.on = false;
@@ -248,7 +330,7 @@ async function resume() {
   game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
 }
 function restart() { const g = game; endRecording(false); g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
-function quit() { endRecording(false); game.player.stop(); game = null; ctx.resume(); songMenu(); }
+function quit() { endRecording(false); game.player.stop(); const { pick } = game; game = null; ctx.resume(); songMenu('', pick); }
 
 function endRecording(finished) {
   const e = game.engine;
@@ -310,7 +392,7 @@ function results() {
     + (e.whammyPoints >= 1 ? ` Whammy bonus: ${Math.floor(e.whammyPoints)} points.` : ''));
 }
 
-const input = new Input(button => {
+const input = new Input(mapping, button => {
   if (screen === 'tuning') return tuneButton(button);
   if (screen === 'playing') {
     if (button === 5 || button === 6) game.engine.strum(now());
@@ -320,9 +402,11 @@ const input = new Input(button => {
   if (!rows.length || performance.now() < quietUntil) return;
   if (button === 5) { cursor = (cursor + rows.length - 1) % rows.length; mark(); }
   if (button === 6) { cursor = (cursor + 1) % rows.length; mark(); }
-  if (button === 0) rows[cursor].go();
-  if (button === 1 && screen === 'difficulty') songMenu();
-  if (button === 8 && screen === 'paused') resume();
+  if (button === 0) rows[cursor].go?.();
+  else if (button === 1 && goBack) goBack();
+  else if (button === 3) rows[cursor].adjust?.(-1);
+  else if (button === 4) rows[cursor].adjust?.(1);
+  else if (button === 8) screen === 'paused' ? resume() : goBack?.();
 }, frets => {
   if (screen === 'playing') game.engine.setFrets(frets, now());
   if (screen === 'tuning') game.engine.setFrets(frets & 7, now()); // blue and orange move the notes
@@ -334,26 +418,32 @@ position => {
   telemetry.add('whammy', now(), { position });
 });
 
-let fromFolder = [], saved = [];
-function refresh(note, select) {
+let fromFolder = [], folderName = '', saved = [];
+function listSongs() {
   songs = [...saved, ...fromFolder].sort((a, b) => a.name.localeCompare(b.name));
   songs.push(demoSong);
-  $('forget').hidden = !saved.length;
-  if (screen !== 'songs') return;
-  songMenu(note);
-  const i = songs.findIndex(s => select && s.name === select.name && s.artist === select.artist);
-  if (i >= 0) { cursor = i; mark(); }
+}
+async function readSaved() {
+  const found = [];
+  for (const f of await loadSaved()) found.push(...(await findSongs([f])).songs.map(s => ({ ...s, file: f.name })));
+  saved = found;
+}
+// Show the result of adding songs, on whichever page the player is.
+function songsChanged(row, result, note = added(result)) {
+  listSongs();
+  if (screen === 'settings') settings(row, note);
+  else if (screen === 'songs' || screen === 'main') songMenu(note, result.songs[0]);
 }
 const added = ({ songs: found, unreadable }) =>
-  (found.length ? (found.length === 1 ? `Added "${found[0].name}". Select it below to play.` : `Added ${found.length} songs.`) : 'No Clone Hero songs found there.')
+  (found.length ? (found.length === 1 ? `Added "${found[0].name}".` : `Added ${found.length} songs.`) : 'No Clone Hero songs found there.')
   + (unreadable ? ` Couldn't read ${unreadable} .sng file${unreadable === 1 ? '' : 's'}.` : '');
 
 $('folder').onchange = async e => {
   $('note').textContent = 'Looking for songs…';
-  const result = await findSongs(e.target.files);
+  const files = [...e.target.files], result = await findSongs(files);
   e.target.value = '';
-  fromFolder = result.songs;
-  refresh(added(result), result.songs[0]);
+  fromFolder = result.songs; folderName = files[0]?.webkitRelativePath.split('/')[0] ?? '';
+  songsChanged(0, result);
 };
 $('sng').onchange = e => {
   const files = [...e.target.files];
@@ -363,7 +453,7 @@ $('sng').onchange = e => {
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault();                                 // otherwise the browser opens the file
-  if (screen === 'songs' && e.dataTransfer.files.length) addSongs([...e.dataTransfer.files]);
+  if (['main', 'songs', 'settings'].includes(screen) && e.dataTransfer.files.length) addSongs([...e.dataTransfer.files]);
 });
 async function addSongs(files) {
   $('note').textContent = 'Adding…';
@@ -371,22 +461,13 @@ async function addSongs(files) {
   let note = added(result);
   try {
     for (const f of files) if ((await findSongs([f])).songs.length) await saveSong(f);
-    saved = (await findSongs(await loadSaved())).songs;
+    await readSaved();
   } catch {
     saved = [...saved, ...result.songs];
     note += " Your browser couldn't save them, so you'll need to add them again next time.";
   }
-  refresh(note, result.songs[0]);
+  songsChanged(1, result, note);
 }
-$('forget').onclick = async () => {
-  try { await clearSaved(); } catch { return refresh("Couldn't remove the saved songs."); }
-  saved = [];
-  refresh('Removed the saved songs from this browser. Your original files are untouched.');
-};
-$('smooth').checked = smooth;
-$('smooth').onchange = e => { localStorage.setItem('smooth', e.target.checked ? '1' : '0'); location.reload(); };
-setTiming(offset, look);
-for (const id of ['offset', 'look']) $(id).onchange = () => setTiming(Number($('offset').value) || 0, Number($('look').value) || 0);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) screen === 'tuning' ? leaveTuning('Timing not changed.') : pause();
 });
@@ -412,7 +493,9 @@ function frame(ms) {
   if (ms < due - 2) return;                           // screens refresh a little unevenly
   due = Math.max(due + FRAME, ms + FRAME / 2);        // keep an even beat, but don't rush to catch up
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms;
-  setText('pad', input.connected ? 'Guitar connected' : 'Press a button on the guitar to connect it');
+  $('guitar').classList.toggle('on', input.connected);
+  setText('pad', input.connected ? 'Guitar connected' : 'Guitar not connected');
+  setText('padHelp', input.connected ? '' : 'Plug it in and press any of its buttons');
 
   // In menus and while paused nothing moves, so only draw for a moment after a change.
   const moving = screen === 'playing' || screen === 'tuning';
@@ -441,6 +524,6 @@ if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json())
     scores.add(r.song, r.difficulty, r.totalNotes, { score: r.score, percent: Math.floor(r.hitPercent), streak: r.bestStreak, date: +new Date(y, mo - 1, d, h, mi, s) });
   }
 }).catch(() => {});
-songMenu();
+mainMenu();
 requestAnimationFrame(frame);
-loadSaved().then(findSongs).then(r => { saved = r.songs; if (saved.length) refresh(''); }).catch(() => {});
+readSaved().then(() => { listSongs(); if (screen === 'songs') songMenu(); if (screen === 'settings') settings(cursor); }).catch(() => {});

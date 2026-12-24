@@ -63,6 +63,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/library.js` | Finds songs and their audio in a chosen folder |
 | `src/audio.js` | Plays the audio and provides the game clock |
 | `src/input.js` | Guitar and keyboard |
+| `src/mapping.js` | Which button and key does what |
 | `src/render.js` | Draws the highway with Three.js |
 | `src/demo.js` | The built-in song |
 | `src/tune.js` | The timing test, which matches picture, sound and strums |
@@ -73,8 +74,8 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `tools/guitar.py`, `load.py` | Read the guitar and the computer's load through Windows |
 | `tools/replay.js`, `song_tools.mjs`, `shot.html` | Replays, song checks and screenshots, using the game's own code |
 
-The only controller recognised so far is the Raspberry Pi Pico guitar adapter
-(USB vendor ID `2E8A`). The whammy bar bends the guitar and earns up to
+The Raspberry Pi Pico guitar adapter (USB vendor ID `2E8A`) works straight away. Other
+controllers need their buttons chosen first, under Settings > Button mapping. The whammy bar bends the guitar and earns up to
 25% more points on held notes while it moves. Star power isn't supported yet.
 
 Three.js is included in `vendor/` under its MIT licence.

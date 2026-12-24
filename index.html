@@ -39,10 +39,11 @@
   #list .row > button { font: inherit; width: 34px; height: 30px; color: inherit; background: #0003; border: 1px solid currentColor; border-radius: 6px; cursor: pointer; }
   .row > button:first-of-type { margin-left: auto; } div.row small { min-width: 64px; text-align: center; }
   #back { position: fixed; top: 16px; left: 20px; display: grid; place-items: center; width: 52px; height: 52px; padding: 0; color: #e8e9ec; background: #23252e; border: 0; border-radius: 50%; cursor: pointer; }
-  #upload { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px;
-    font: inherit; font-weight: 600; white-space: nowrap; color: #e8e9ec; background: #23252e; border: 1px solid #5b5e6b; border-radius: 22px; cursor: pointer; }
+  #songLinks { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; } #songLinks[hidden] { display: none; }
+  #songLinks > * { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px;
+    font: inherit; font-weight: 600; white-space: nowrap; color: #e8e9ec; background: #23252e; border: 1px solid #5b5e6b; border-radius: 22px; cursor: pointer; text-decoration: none; }
   @media (max-width: 760px) { #guitar > div { display: none; } }
-  #back:hover, #upload:hover { background: #35384a; } #back path, #upload path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #back:hover, #songLinks > :hover { background: #35384a; } #back path, #songLinks path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   #guitar { position: fixed; top: 16px; right: 20px; display: flex; align-items: center; gap: 12px; text-align: right; color: #e8e9ec; }
   #guitar small { display: block; color: #c3c5ce; } #guitar svg { overflow: visible; }
   #guitar svg > circle { fill: #e5383b; stroke: #101116; stroke-width: 2; } #guitar.on svg > circle { fill: #2fae4f; }
@@ -76,7 +77,10 @@
   <div id="blurb"><b id="blurbTitle"></b><p id="blurbText"></p></div>
 </div>
 <button id="back" aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M20 12H5m7-7l-7 7 7 7"/></svg></button>
-<button id="upload" title="Pick .sng files. They stay on this computer." hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4m-5 5l5-5 5 5M4 20h16"/></svg>Upload a song</button>
+<div id="songLinks" hidden>
+  <button id="upload" title="Pick .sng files. They stay on this computer."><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4m-5 5l5-5 5 5M4 20h16"/></svg>Upload a song</button>
+  <a href="https://www.enchor.us/" target="_blank" rel="noopener" title="Opens Chorus Encore, a site with Clone Hero songs, in a new tab"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14 4h6v6m0-6l-9 9M18 14v6H4V6h6"/></svg>Get more songs</a>
+</div>
 <div id="guitar">
   <div><span id="pad" role="status"></span><small id="padHelp"></small></div>
   <svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true">
@@ -93,10 +97,10 @@
     "./src/chart.js": "./src/chart.js?v=a42befd614",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
     "./src/engine.js": "./src/engine.js?v=2882c1bb65",
-    "./src/input.js": "./src/input.js?v=70fa7b5750",
+    "./src/input.js": "./src/input.js?v=5a17e64cd2",
     "./src/library.js": "./src/library.js?v=62064622b7",
     "./src/listen.js": "./src/listen.js?v=94ec934f63",
-    "./src/main.js": "./src/main.js?v=ce05d2d2d5",
+    "./src/main.js": "./src/main.js?v=7266dd9324",
     "./src/mapping.js": "./src/mapping.js?v=ceefd56902",
     "./src/render.js": "./src/render.js?v=d454bede38",
     "./src/saved.js": "./src/saved.js?v=3193ad041a",

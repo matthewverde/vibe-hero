@@ -41,7 +41,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   screen = name; rows = items; cursor = Math.max(0, Math.min(at, items.length - 1)); goBack = back;
   $('menu').hidden = name === 'playing' || name === 'tuning';
   $('back').hidden = !back;
-  $('upload').hidden = name !== 'songs';
+  $('songLinks').hidden = name !== 'songs';
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('timing').hidden = name !== 'playing';

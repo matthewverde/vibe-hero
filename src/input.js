@@ -30,7 +30,7 @@ export class Input {
     const action = this.mapping.keys[e.code];
     if (action === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
     if (/^(INPUT|SELECT)$/.test(e.target.tagName)) return;
-    if (e.target.tagName === 'BUTTON' && e.code === 'Enter') return; // let the button click
+    if (/^(BUTTON|A)$/.test(e.target.tagName) && e.code === 'Enter') return; // let the button or link click
     e.preventDefault();
     if (e.repeat) return;
     down ? this.keyCodes.add(e.code) : this.keyCodes.delete(e.code);

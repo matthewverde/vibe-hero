@@ -67,6 +67,7 @@ export class Cheers {
     const much = applause(energy), t = ctx.currentTime;
     if (!much) return;
     const { seconds, ...sounds } = swell(much);
+    this.roar = { from: t, seconds, much };
     for (const [name, curve] of Object.entries(sounds)) {
       if (!this.buffers[name] || !Math.max(...curve)) continue;
       const s = this.loop(name);
@@ -74,6 +75,12 @@ export class Cheers {
       s.stop(t + seconds); this.voices.add(s); s.onended = () => this.voices.delete(s);
     }
     for (let i = 0; i < shouts; i++) this.shout(this.shouters.pick(energy), seconds * any(0.25, 0.65));   // around the loudest moment
+  }
+
+  // How much they're cheering at this moment, 0 to 1.
+  get cheering() {
+    const { from = 0, seconds = 1, much = 0 } = this.roar ?? {}, x = (ctx.currentTime - from) / seconds;
+    return x < 1 ? much * (0.5 - 0.5 * Math.cos(2 * Math.PI * x)) : 0;
   }
 
   // One person somewhere in the crowd: each time another voice, a bit higher or lower, nearer or further away.

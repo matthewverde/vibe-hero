@@ -33,8 +33,8 @@ step and no npm dependencies. See `README.md` for what each file does and for th
 
 ## Design decisions
 
-- Drawing is capped at 60 fps, and stops when nothing moves (menus, paused). Before that, an idle
-  menu kept the GPU busy. Input and rules run on their own 4 ms timer.
+- Drawing is capped at 60 fps, and stops when nothing moves (paused, and menus without the band). Before that, an idle
+  menu kept the GPU busy, so the band in the menus is drawn at 30 fps. Input and rules run on their own 4 ms timer.
 - Views (`src/views.js`) change only the picture, never rules, timing or scores. They extend `Renderer` and
   share its note drawing. Its constructor calls `build()`, so set a view's options there, not in class
   fields, and don't call `#private` methods from it (neither exists yet, and it crashes).
@@ -52,6 +52,13 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   The worse, the louder: people chat instead of listening, and then boo. Shouts are rare during the music: more often was distracting.
   Its sounds (`sounds/`) are real recordings that are free to use, plus generated shouts over them. A crowd made in code sounded like cars.
   Only add sounds with a licence that allows it, and credit them in `sounds/README.md`.
+- The band (`src/band.js`) is four dinosaurs: T-rex guitar, troodon vocals, pachycephalosaurus drums, utahraptor bass. They play on a stage with a dark
+  crowd in a Live Show, and in a garage in Casual. It's meant to look like a Nintendo 64 game, so it's drawn 300 lines high and stretched, which also keeps it cheap.
+  It only decorates, and stays dimmer than the notes; Settings > Band turns it off. Lights slide between colours and never flash, as flashing can
+  cause seizures. Close-ups stay beside the road (`aim`), and the road's far end fades into the band's picture (`dissolve` in `render.js`).
+  Between songs it plays random songs (`src/jukebox.js`) in a forest with an erupting volcano (`src/forest.js`), at less than half the volume. The menu is
+  then at the left, so that the band can be seen. Pages where the notes' picture matters, such as View, show that instead. Sound can only start after a click or key press.
+  "You lead" has no band: a drummer about to hit something would show when to play.
 - Touchscreens (`src/touch.js`): a tap is a fret and a strum in one, judged by `tap` and `lift` in the engines. Fingers of a chord may land
   up to 80 ms apart, a finger still lifting from the last note is ignored, and lifting plays nothing. Sliding to another
   fret (`slide`) plays hammer-ons and pull-offs, but never strums. The pads show when the last

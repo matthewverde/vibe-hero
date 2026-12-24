@@ -4,8 +4,21 @@ import * as THREE from '../vendor/three.module.min.js';
 
 export const COLORS = [0x35c759, 0xff4b45, 0xffd52e, 0x4a9bff, 0xff9626];
 export const OPEN = 0xb56bff, DEAD = 0x44464e;
-export const flat = (color, opts = {}) => new THREE.MeshBasicMaterial({ color, ...opts });
-export const glowing = color => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 });
+// What's behind the notes. Distant things dissolve into it, or into plain darkness if there's nothing.
+const behind = { bandPicture: { value: null }, bandSize: { value: new THREE.Vector2(1, 1) }, bandLight: { value: 0 } };
+const dissolve = material => {
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, behind);
+    shader.fragmentShader = 'uniform sampler2D bandPicture; uniform vec2 bandSize; uniform float bandLight;\n' + shader.fragmentShader.replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        vec3 distant = bandLight > 0.0 ? linearToOutputTexel(vec4(texture2D(bandPicture, gl_FragCoord.xy / bandSize).rgb * bandLight, 1.0)).rgb : fogColor;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, distant, smoothstep(fogNear, fogFar, vFogDepth));
+      #endif`);
+  };
+  return material;
+};
+export const flat = (color, opts = {}) => dissolve(new THREE.MeshBasicMaterial({ color, ...opts }));
+export const glowing = color => dissolve(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 }));
 const MUTE = new THREE.Color(0x9a9ca6);
 export const laneX = i => (i - 2) * 1.1;
 export const lanesOf = n => n.mask ? [0, 1, 2, 3, 4].filter(i => n.mask >> i & 1) : [null];
@@ -34,13 +47,14 @@ export class Renderer {
   joinChords = false;        // draw a chord as one piece
   hideMissed = false;        // the view draws missed notes itself
   fill = false;              // with touch frets below the picture: line the lanes up with them if possible
+  bandLight = 0.65;          // how bright the band behind the notes is
   hud = '';                  // where the score goes: '' (left), 'middle' or 'top'
 
   // slices: how many pieces long shapes are cut into, so that they can bend.
   constructor(canvas, smooth = true, slices = 1) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: smooth });
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: smooth, powerPreference: 'high-performance' });
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x101116);
+    this.scene.background = this.dark = new THREE.Color(0x101116);
     this.scene.fog = new THREE.Fog(0x101116, 16, 27);
     this.camera = this.makeCamera();
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -136,7 +150,26 @@ export class Renderer {
              width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, smoothEdges: gl.getContextAttributes().antialias };
   }
 
-  dispose() { removeEventListener('resize', this.onResize); this.gl.dispose(); this.gl.forceContextLoss(); }
+  // The band that plays behind the notes (see band.js), or null.
+  #band = null;
+  get band() { return this.#band; }
+  set band(band) { if (band !== this.#band) this.#band?.dispose(); this.#band = band; }
+  #drawBand(t, dt) {
+    const on = !!this.band, light = this.bandLight * (this.band?.where === 'garage' ? 0.6 : 1);   // the garage is much brighter
+    this.gl.getDrawingBufferSize(behind.bandSize.value);
+    behind.bandPicture.value = on ? this.band.draw(this.gl, t, dt, ...this.size) : null;
+    behind.bandLight.value = on ? light : 0;
+    this.scene.background = behind.bandPicture.value ?? this.dark; this.scene.backgroundIntensity = on ? light : 1;
+  }
+
+  // Only the band, for the menus.
+  drawBand(t, dt) {
+    this.bare ??= new THREE.Scene();
+    this.bare.background = this.band.draw(this.gl, t, dt, ...this.size);
+    this.gl.render(this.bare, this.camera);
+  }
+
+  dispose() { this.band = null; removeEventListener('resize', this.onResize); this.gl.dispose(); this.gl.forceContextLoss(); }
 
   // The size on the page: smaller than the window when there are touch frets below it.
   get size() { const c = this.gl.domElement; return [c.clientWidth || innerWidth, c.clientHeight || innerHeight]; }
@@ -221,6 +254,7 @@ export class Renderer {
       g.glow.material.opacity = g.heat;
       g.glow.scale.setScalar(0.5 + (1 - g.heat) * 0.5);
     });
+    this.#drawBand(t, dt);
     this.gl.render(this.scene, this.camera);
   }
 

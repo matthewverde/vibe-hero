@@ -62,6 +62,9 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/lead.js` | The rules of "You lead", where the song waits for the player |
 | `src/crowd.js`, `src/cheers.js`, `src/shouts.js` | The crowd of a Live Show: its mood, its sound, and where each shout is in `sounds/shouts.mp3` |
 | `sounds/` | The crowd's sounds, and where they come from |
+| `src/band.js`, `dinos.js`, `shots.js` | The band behind the notes: its stage and garage, the four dinosaurs, and the camera's shots |
+| `src/forest.js`, `scenery.js` | The forest and volcano where the band plays behind the menus, and helpers for building places |
+| `src/jukebox.js` | Plays random songs in the menus |
 | `src/touch.js` | The frets on a touchscreen |
 | `src/modifiers.js` | Optional twists picked before a song, such as "No strumming" |
 | `src/notation.js`, `sheet.js` | Writes a chart as sheet music, and draws it for "You lead" |

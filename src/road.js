@@ -163,6 +163,7 @@ export class Road extends Renderer {
 
   animate(t, engine, dt) {
     const plan = engine ? this.plan : null;
+    this.sky.visible = !this.band;
     shapeRoad(plan, t, this.speed, this.shape);
     const here = t + STRAIGHT / this.speed;
     this.sky.rotation.x = plan ? -0.45 * at(plan.climb, plan.start, here) : 0;

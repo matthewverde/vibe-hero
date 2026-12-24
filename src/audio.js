@@ -3,8 +3,8 @@ export const ctx = new AudioContext({ latencyHint: 'interactive' });
 
 export class Player {
   // stems: { name: AudioBuffer }. Chart time 0 is `shift` seconds into the audio.
-  constructor(stems, shift, leadIn = 3, loop = false) {
-    this.stems = stems; this.shift = shift; this.loop = loop;
+  constructor(stems, shift, leadIn = 3, loop = false, loud = 0.8) {
+    this.loud = loud; this.stems = stems; this.shift = shift; this.loop = loop;
     this.zero = ctx.currentTime + leadIn;  // context time of chart time 0
     this.guitarOn = true;
     this.#start(0);
@@ -15,7 +15,7 @@ export class Player {
     this.gains = {}; this.nodes = []; this.hushed = false;
     for (const [name, buffer] of Object.entries(stems)) {
       const src = new AudioBufferSourceNode(ctx, { buffer, loop });
-      const gain = new GainNode(ctx, { gain: fadeIn ? 0 : 0.8 });
+      const gain = new GainNode(ctx, { gain: fadeIn ? 0 : this.loud });
       if (fadeIn) { gain.gain.setValueAtTime(0, ctx.currentTime); gain.gain.linearRampToValueAtTime(this.#level(name), ctx.currentTime + fadeIn); }
       if (name === 'guitar' && Object.keys(stems).length > 1) { // for the whammy bar
         if (!this.wobble) { this.wobble = new DelayNode(ctx, { maxDelayTime: 0.05 }); this.wobble.connect(ctx.destination); }
@@ -54,7 +54,7 @@ export class Player {
   #noTicks() { for (const o of this.ticks ?? []) o.stop(); this.ticks = null; }
 
   get hasGuitar() { return !!this.stems.guitar && Object.keys(this.stems).length > 1; }
-  #level(name) { return name === 'guitar' && this.hasGuitar && !this.guitarOn ? 0 : 0.8; }
+  #level(name) { return name === 'guitar' && this.hasGuitar && !this.guitarOn ? 0 : this.loud; }
 
   // Plays a piece of the guitar track from elsewhere in the song, over whatever is playing.
   borrow(time, length) {
@@ -105,8 +105,8 @@ export class Player {
     return this.smooth;
   }
 
-  volume(on) { for (const [name, g] of Object.entries(this.gains)) this.#fade(g, on ? this.#level(name) : 0); }
-  #fade(gain, to) { gain.cancelScheduledValues(ctx.currentTime); gain.setTargetAtTime(to, ctx.currentTime, 0.01); }
+  volume(on, speed) { for (const [name, g] of Object.entries(this.gains)) this.#fade(g, on ? this.#level(name) : 0, speed); }
+  #fade(gain, to, speed = 0.01) { gain.cancelScheduledValues(ctx.currentTime); gain.setTargetAtTime(to, ctx.currentTime, speed); }
 
   // What the browser says about its sound delay, and how far now() is from its own estimate.
   get clockInfo() {
@@ -135,6 +135,12 @@ export class Player {
     const at = ctx.currentTime;
     for (const n of this.nodes) { n.playbackRate.setValueAtTime(1, at); n.playbackRate.linearRampToValueAtTime(0.05, at + seconds); n.stop(at + seconds); }
     for (const g of Object.values(this.gains)) { g.cancelScheduledValues(at); g.setTargetAtTime(0, at + seconds * 0.6, 0.15); }
+    this.nodes = [];
+  }
+
+  fadeOut(seconds = 0.6) {
+    this.volume(false, seconds / 4);
+    for (const n of this.nodes) n.stop(ctx.currentTime + seconds);
     this.nodes = [];
   }
 

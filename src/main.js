@@ -5,6 +5,8 @@ import { Mapping, ACTIONS, keyName, isPico } from './mapping.js';
 import { partName } from './listen.js';
 import { Player, ctx } from './audio.js';
 import { VIEWS, SHEET, findView } from './views.js';
+import { Band } from './band.js';
+import { Jukebox, canPlay } from './jukebox.js';
 import { findSongs } from './library.js';
 import { loadSaved, saveSong, removeSaved, clearSaved } from './saved.js';
 import { DIFFICULTIES, SUPER_EASY, superEasy } from './chart.js';
@@ -22,6 +24,8 @@ import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js
 const $ = id => document.getElementById(id);
 // Smoothing edges takes almost half the drawing time on integrated graphics, so it's optional.
 let smooth = localStorage.getItem('smooth') === '1';
+let bandOn = localStorage.getItem('band') !== '0';     // whether the band plays behind the notes
+let menuMusic = localStorage.getItem('menuMusic') !== '0';
 let chosen = findView(localStorage.getItem('view'));
 let stage = chosen, view = new chosen.View($('stage'), smooth); // stage: the kind of view on screen
 $('hud').className = view.hud;
@@ -45,6 +49,30 @@ const seen = () => game.player.now() - look / 1000;
 function setTiming(newOffset, newLook) {
   offset = newOffset; look = newLook;
   localStorage.setItem('offset', offset); localStorage.setItem('look', look);
+}
+
+// Between songs, the band plays random songs in a forest behind these menus. Pages where the notes' picture matters keep that.
+const FOREST = ['main', 'songs', 'difficulty', 'modifiers', 'settings'], BETWEEN = [...FOREST, 'views', 'timing', 'buttons', 'choosing', 'remove'];
+const jukebox = new Jukebox(() => navigator.connection?.saveData ? [...saved, ...fromFolder, demoSong] : songs);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let songsKnown = false;                               // whether the list of songs is complete
+function betweenSongs() {
+  const idle = !game && BETWEEN.includes(screen);
+  if (idle && menuMusic && songsKnown && canPlay()) jukebox.start();
+  jukebox.update();
+  const { playing } = jukebox, forest = bandOn && !game && FOREST.includes(screen);
+  if (forest && view.band?.where !== 'forest') { view.band = new Band('forest'); view.band.plays = 0; }
+  else if (idle && !forest && view.band) { view.band = null; scene = ''; }
+  const { band } = view;
+  if (band?.where === 'forest' && band.plays !== playing) {
+    band.plays = playing;
+    playing ? band.load(playing.song, playing.notes, playing.song.end, singing(playing.stems.vocals, playing.song.audioShift)) : band.wait();
+  }
+  document.body.classList.toggle('forest', band?.where === 'forest');
+  document.body.classList.toggle('aside', bandOn && !game);
+  $('music').hidden = !idle || !menuMusic || (canPlay() && !playing);
+  setText('musicName', playing ? playing.pick.name : touching ? 'Tap anywhere for music' : 'Click or press any key for music');
+  setText('musicBy', playing?.pick.artist ?? '');
 }
 
 // items: { label, under?, detail?, go?, adjust? }. back is what the arrow at the top left does, and red on the guitar.
@@ -152,6 +180,8 @@ function settings(at = 0, note = '') {
     { label: 'Remove songs', detail: saved.length ? `${saved.length} saved` : 'None saved', go: () => saved.length ? removeMenu() : settings(2, 'There are no saved songs to remove.') },
     { label: 'View', detail: chosen.name, go: () => viewMenu() },
     { label: 'Smooth edges', detail: smooth ? 'On' : 'Off', go: () => { setSmooth(!smooth); settings(4, smooth ? 'Looks better, but needs a faster graphics chip.' : ''); } },
+    { label: 'Band', detail: bandOn ? 'On' : 'Off', go: () => { bandOn = !bandOn; localStorage.setItem('band', bandOn ? '1' : '0'); settings(5, bandOn ? 'Four dinosaurs play along behind the notes.' : ''); } },
+    { label: 'Menu music', detail: menuMusic ? 'On' : 'Off', go: () => { menuMusic = !menuMusic; localStorage.setItem('menuMusic', menuMusic ? '1' : '0'); if (!menuMusic) jukebox.stop(); settings(6); } },
     { label: 'Timing', detail: `Picture ${signed(look)}, strums ${signed(offset)}`, go: () => timingMenu() },
     { label: 'Tune timing', detail: 'Measure it for me', go: () => tune() },
     { label: 'Button mapping', go: () => buttonMenu() },
@@ -194,7 +224,7 @@ function timingMenu(at = 0) {
     row('Strums', offset, 1, v => setTiming(v, look)),
     { label: 'Set both to 0', go: () => { setTiming(0, 0); timingMenu(2); } },
   ], 'Raise Picture if notes reach the frets on screen before you hear them. Raise Strums if your hits count as late. Guitar: blue for less, orange for more.',
-  { back: () => settings(5), at });
+  { back: () => settings(7), at });
 }
 
 function removeMenu() {
@@ -218,7 +248,7 @@ function buttonMenu(at = 0, note = 'Select one, then press the guitar button or 
     { label: 'Whammy bar', detail: !input.padId ? 'Plug in a guitar first' : mapping.whammy(input.padId) || isPico(input.padId) ? 'Ready' : 'Not set up', go: chooseWhammy },
     ...stepByStep ? [{ label: 'Set up step by step', detail: 'All buttons, one at a time', go: () => setUp(stepByStep) }] : [],
     { label: 'Back to normal', detail: 'Undo all changes', go: () => { mapping.reset(); buttonMenu(10, 'All buttons and keys are back to normal.'); } },
-  ], note, { back: () => settings(7), at });
+  ], note, { back: () => settings(9), at });
 }
 
 async function chooseWhammy() {
@@ -327,8 +357,21 @@ function playInstead(player, { notes, frets }, n) {
   player.borrow(source.time, Math.max(0.12, Math.min(2, Math.max(source.len, 0.12, until - source.time - 0.02), until - source.time - 0.02)));
 }
 
+// How loud the singer is at any moment, for songs that have the singing separately.
+function singing(track, shift) {
+  if (!track) return null;
+  const sound = track.getChannelData(0), rate = track.sampleRate;
+  return t => {
+    const from = Math.floor((t + shift) * rate);
+    let sum = 0;
+    for (let i = Math.max(0, from); i < Math.min(sound.length, from + 1200); i += 3) sum += sound[i] ** 2;
+    return Math.min(1, Math.sqrt(sum / 400) * 6);
+  };
+}
+
 let cheers = null;    // the crowd's sound, which goes on for a moment after the song
 async function play(pick, song, diff, stems) {
+  jukebox.stop();
   show('loading', 'Loading…', []);
   try {
     stems ??= await pick.loadStems(song);
@@ -360,6 +403,9 @@ async function play(pick, song, diff, stems) {
   timingShown = -1;
   if (stage !== (lead ? SHEET : chosen)) newStage(lead ? SHEET : chosen);
   view.load({ ...song, notes });
+  // Not in "You lead": a drummer who's about to hit something would show when to play.
+  view.band = bandOn && !lead ? view.band?.where === (crowd ? 'stage' : 'garage') ? view.band : new Band(crowd ? 'stage' : 'garage') : null;
+  view.band?.load(song, notes, song.end, singing(stems.vocals, song.audioShift));
   game = { pick, song, diff, label: modifiers.label(diff), mods: modifiers.names, stems, player, engine, end: Math.max(song.end + 1.5, player.duration), lead, ticks, crowd, partEnds: crowd ? partEnds(song, notes) : [] };
   [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
   $('mods').textContent = game.mods;
@@ -388,6 +434,7 @@ function drawTiming(e) {
 
 function drawCrowd({ energy, mood }) {
   cheers.follow(energy);
+  if (view.band) { view.band.mood = energy; view.band.cheer = cheers.cheering; }
   setText('crowdMood', mood.name);
   const left = (energy * 100).toFixed(1) + '%';
   if ($('crowdMark').style.left !== left) $('crowdMark').style.left = left;
@@ -414,6 +461,7 @@ const state = () => {
 // Browsers block sound until a click or key press; guitar buttons don't count. For fingers, it's when they lift.
 const WAKES = ['pointerdown', 'pointerup', 'click', 'keydown'];
 addEventListener('click', () => ctx.resume(), { once: true });
+for (const type of WAKES) addEventListener(type, () => { if (menuMusic && !game && !canPlay()) ctx.resume(); });
 async function soundOn() {
   ctx.resume();
   await new Promise(r => setTimeout(r, 150));
@@ -435,13 +483,14 @@ async function soundOn() {
 
 // Measures the player's timing, then asks before saving. view 'live' is for adjusting by eye.
 async function tune(step = 'sound', from = { look, offset }) {
+  jukebox.stop();
   show('loading', 'Loading…', []);
   await soundOn();
   const player = new Player({ song: await tuneLoop(ctx.sampleRate) }, 0, 2, true);
   const engine = new Engine(tuneNotes, { hit: n => view.flash(n.mask) });
   game = { player, engine, song: { beats: tuneBeats }, end: Infinity, tuner: new Tuner(from.look, from.offset, step), saved: { look, offset } };
   if (chosen.tuneOn && stage.id !== chosen.tuneOn) newStage(findView(chosen.tuneOn));
-  view.load(null);
+  view.load(null); view.band = null;
   look = from.look; offset = from.offset;             // tried out here, saved only if applied
   show('tuning', '', []);
   telemetry.start({ song: 'Timing test', difficulty: '', offsetMs: offset, lookMs: look, display: view.info, notes: [] });
@@ -477,7 +526,7 @@ function leaveTuning(note, timing = game.saved) {
   setTiming(timing.offset, timing.look);
   game = null;
   if (stage !== chosen) newStage();
-  settings(6, note);
+  settings(8, note);
 }
 function stopTuning() {
   telemetry.flush(now(), state()); telemetry.on = false;
@@ -540,7 +589,7 @@ async function resume() {
   game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
 }
 function restart() { const g = game; endRecording(false); g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
-function quit() { cheers?.stop(); endRecording(false); game.player.stop(); const { pick } = game; game = null; ctx.resume(); if (stage !== chosen) newStage(); songMenu('', pick); }
+function quit() { cheers?.stop(); endRecording(false); game.player.stop(); const { pick } = game; game = null; view.band = null; ctx.resume(); if (stage !== chosen) newStage(); songMenu('', pick); }
 
 function endRecording(finished) {
   const e = game.engine;
@@ -732,6 +781,7 @@ async function addSongs(files) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) screen === 'tuning' ? leaveTuning('Timing not changed.') : pause();
+  if (!game && jukebox.playing) document.hidden ? ctx.suspend() : ctx.resume();
 });
 
 $('upload').onclick = () => { $('upload').blur(); pickFiles('sng'); };
@@ -773,7 +823,15 @@ function frame(ms) {
   setText('pad', input.connected ? 'Guitar connected' : input.newPad ? 'New controller found' : 'Guitar not connected');
   setText('padHelp', input.connected ? '' : input.newPad ? 'Set it up in Settings > Button mapping' : 'Plug it in and press any of its buttons');
 
-  // In menus and while paused nothing moves, so only draw for a moment after a change.
+  betweenSongs();
+  const forest = view.band?.where === 'forest';
+  if (forest) {
+    if (calm.matches && ms > 1500 && ms > settled) return;
+    due = Math.max(due, ms + 1000 / 30 - 4);            // half as often as in songs: it's only a backdrop
+    return view.drawBand(jukebox.playing ? jukebox.playing.player.now() - look / 1000 : ms / 1000 % 800, dt);
+  }
+
+  // In other menus and while paused nothing moves, so only draw for a moment after a change.
   const moving = screen === 'playing' || screen === 'tuning';
   const looks = [screen, input.buttons & 31, innerWidth, innerHeight, devicePixelRatio, touching].join();
   if (looks !== scene) { scene = looks; settled = ms + 500; }
@@ -810,9 +868,10 @@ if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json())
 useTouch(matchMedia('(pointer: coarse)').matches);
 mainMenu();
 requestAnimationFrame(frame);
-loadIncluded().then(list => {
+const listed = loadIncluded().then(list => {
   const at = songs[cursor];
   included = list; listSongs();
   if (screen === 'songs') songMenu('', at);
 }).catch(() => {});                                   // offline: the song made in code still works
-readSaved().then(() => { listSongs(); if (screen === 'songs') songMenu(); if (screen === 'settings') settings(cursor); }).catch(() => {});
+const kept = readSaved().then(() => { listSongs(); if (screen === 'songs') songMenu(); if (screen === 'settings') settings(cursor); }).catch(() => {});
+Promise.all([listed, kept]).then(() => { songsKnown = true; });

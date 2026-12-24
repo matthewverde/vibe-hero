@@ -15,6 +15,7 @@ const rowZ = (page, lane) => MIDDLE[page] + (2 - (lane ?? 2)) * ROW;
 
 export class Constellation extends Renderer {
   build() {
+    this.bandLight = 0.18;                            // the notes are all over the picture
     this.hud = 'top';
     this.scene.fog = null;
     for (const m of this.track) m.visible = false;

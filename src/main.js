@@ -47,6 +47,8 @@ function show(name, title, items, note = '') {
     b.onfocus = () => { cursor = i; mark(); };
     return b;
   }));
+  $('stats').hidden = name !== 'results';
+  $('help').hidden = name === 'results';
   $('tools').hidden = name !== 'songs';
   mark();
 }
@@ -241,8 +243,30 @@ function quit() { endRecording(false); game.player.stop(); game = null; ctx.resu
 
 function endRecording(finished) {
   const e = game.engine;
-  telemetry.add('end', now(), { finished, score: Math.floor(e.score), best: e.best });
+  telemetry.add('end', now(), { finished, score: Math.floor(e.score), best: e.best, breakdown: e.breakdown });
   telemetry.flush(now(), state()); telemetry.on = false;
+}
+
+const STATS = [
+  ['Notes hit', [['perfect', 'Perfect', 'within 20 ms'], ['slightlyEarly', 'Slightly early'], ['slightlyLate', 'Slightly late'],
+    ['withoutStrum', 'Hammer-ons and pull-offs']]],
+  ['Notes missed', [['missedEarly', 'Too early'], ['missedLate', 'Too late'], ['missedFrets', 'Wrong frets'],
+    ['missedUnstrummed', 'Needed a strum', 'after a mistake'], ['missedSkipped', 'Skipped', 'no strum of its own']]],
+];
+function drawStats(e) {
+  const counts = e.breakdown, make = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+  $('stats').replaceChildren(...STATS.map(([title, rows]) => {
+    const total = rows.reduce((n, [key]) => n + counts[key], 0), group = make('section', '');
+    const heading = make('h2', title); heading.append(make('b', total));
+    group.append(heading, ...rows.map(([key, label, hint]) => {
+      const row = make('div', '', 'stat ' + key), name = make('span', label), bar = make('i', '');
+      if (hint) name.append(' ', make('small', hint));
+      bar.style.width = (total ? 100 * counts[key] / total : 0) + '%';
+      row.append(name, make('b', counts[key]), bar);
+      return row;
+    }));
+    return group;
+  }));
 }
 
 function results() {
@@ -250,6 +274,7 @@ function results() {
   endRecording(true);
   game.player.stop();
   const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000);
+  drawStats(e);
   show('results', `${Math.floor(e.score).toLocaleString()} points`, [
     { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
     `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`

@@ -109,3 +109,17 @@ test('chords can be hammered on and pulled off, and canSkipStrum tells the truth
   assert.ok(e.canSkipStrum(e.notes[5]));          // back on after one strum
   e.setFrets(2, 2.3); assert.equal(e.hits, 5);
 });
+
+test('breakdown puts every note in one group', () => {
+  const times = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const e = new Engine([...times.map(t => N(t, 1)), N(9.2, 2, 'hopo'), N(10, 4), N(10.2, 2, 'hopo')]);
+  const strum = (t, frets) => { e.setFrets(frets, t - 0.01); e.strum(t); e.update(t + 0.06); };
+  strum(1.01, 1); strum(1.95, 1); strum(3.05, 1);     // perfect, slightly early, slightly late
+  strum(3.9, 1); strum(5.1, 1); strum(6.02, 4);       // too early, too late, wrong frets
+  strum(6.95, 4); strum(7.05, 1);                     // wrong, then right in time: a hit
+  e.setFrets(0, 7.5); e.update(8.5);                  // 8 is not played
+  strum(9, 1); e.setFrets(2, 9.2);                    // hammer-on
+  e.setFrets(0, 9.5); e.update(10.15); e.setFrets(2, 10.2); e.update(11); // 10 not played, so the next needed a strum
+  assert.deepEqual(e.breakdown, { perfect: 2, slightlyEarly: 1, slightlyLate: 2, withoutStrum: 1,
+    missedEarly: 1, missedLate: 1, missedFrets: 1, missedUnstrummed: 1, missedSkipped: 2 });
+});

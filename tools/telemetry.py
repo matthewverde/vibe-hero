@@ -84,6 +84,8 @@ class Run:
                "overstrums": len(self.of("overstrum")), "bestStreak": self._best_streak(), "score": end.get("score", last.get("score")),
                "finished": bool(notes) and played == len(notes), "offsetMs": self.info.get("offsetMs"),
                "strumsUsuallyMs": round(median(errors)) if errors else None}
+        if "breakdown" in end:
+            out["breakdown"] = end["breakdown"]
         if self.info.get("imported"):
             out["imported"] = True
         return out
@@ -314,6 +316,9 @@ class Recorder:
         notes = run.info["notes"]
         errors = [(e["noteTime"] - notes[e["note"]][0]) * 1000 for e in hits if e["how"] == "strum"]
         out = {"hits": len(hits), "misses": len(misses), "overstrums": len(over)}
+        for e in run.of("end"):
+            if "breakdown" in e:                      # perfect, slightly early, missed late and so on
+                out["breakdown"] = e["breakdown"]
         s = stats(errors)
         if s:
             out["strumTimingMs"] = {"average": s["average"], "median": s["median"], "early": sum(x < 0 for x in errors), "late": sum(x > 0 for x in errors),

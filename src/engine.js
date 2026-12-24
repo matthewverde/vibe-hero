@@ -14,6 +14,13 @@ export function matches(held, mask) {
   return (held & mask) !== 0 && held < mask * 2;       // singles: lower frets may be held
 }
 
+export const PERFECT = 0.02;        // seconds; strums this close count as perfect
+const NEAR = 0.15;                  // a strum this close to a missed note was probably meant for it
+
+// Remembers the most telling thing the player tried on a note that ends up missed.
+const TRIES = ['unstrummed', 'frets', 'early', 'late'];
+const tried = (n, what) => { if (TRIES.indexOf(what) >= TRIES.indexOf(n.tried)) n.tried = what; };
+
 export class Engine {
   constructor(notes, on = {}, rules = {}) {
     this.rules = { ...RULES, ...rules };
@@ -32,6 +39,20 @@ export class Engine {
 
   // Seconds, negative = early. Hammer-ons without a strum don't count: they may be fretted early on purpose.
   get averageError() { return this.timed ? this.totalError / this.timed : null; }
+
+  // Every note hit or missed so far, each counted once.
+  get breakdown() {
+    const out = { perfect: 0, slightlyEarly: 0, slightlyLate: 0, withoutStrum: 0,
+                  missedEarly: 0, missedLate: 0, missedFrets: 0, missedUnstrummed: 0, missedSkipped: 0 };
+    const missed = { early: 'missedEarly', late: 'missedLate', frets: 'missedFrets', unstrummed: 'missedUnstrummed' };
+    for (const n of this.notes) {
+      if (n.state === 'missed') out[missed[n.tried] ?? 'missedSkipped']++;
+      if (n.state !== 'hit') continue;
+      if (n.error === undefined) out.withoutStrum++;
+      else out[Math.abs(n.error) <= PERFECT ? 'perfect' : n.error < 0 ? 'slightlyEarly' : 'slightlyLate']++;
+    }
+    return out;
+  }
 
   get multiplier() { return Math.min(4, 1 + Math.floor(this.streak / 10)); }
 
@@ -85,8 +106,8 @@ export class Engine {
   }
 
   #tryLegato(n, t) {
-    if (!this.canSkipStrum(n)) return;
     if (!this.#fits(n.mask)) return;
+    if (!this.canSkipStrum(n)) { if (n.kind === 'hopo') tried(n, 'unstrummed'); return; }
     this.#hit(n, t, 'legato');
     this.freeStrumUntil = Math.max(t, n.time) + this.rules.window; // the note's whole window, even if fretted early
   }
@@ -109,7 +130,7 @@ export class Engine {
     this.score += 50 * Math.max(1, count(n.mask)) * this.multiplier;
     this.freshFrets = false;
     this.freeStrumUntil = -1;
-    if (how === 'strum') { this.timed++; this.totalError += t - n.time; }
+    if (how === 'strum') { n.error = t - n.time; this.timed++; this.totalError += n.error; }
     if (n.len) { n.sustaining = true; this.sustains.push(n); }
     this.on.hit?.(n, t, how);
   }
@@ -121,18 +142,25 @@ export class Engine {
     this.on.miss?.(n, t);
   }
 
-  // The note a failed strum was probably meant for: right frets, but outside the window.
-  #strumError(at) {
-    let best = null;
-    for (let i = Math.max(0, this.next - 3); i < this.notes.length && this.notes[i].time < at + 0.15; i++) {
-      const n = this.notes[i], error = at - n.time;
-      if (n.state !== 'hit' && Math.abs(error) < 0.15 && this.#fits(n.mask, this.strumFrets) && (best === null || Math.abs(error) < Math.abs(best))) best = error;
+  // Works out which note a failed strum was probably meant for, and what went wrong.
+  // Returns how far off it was if the frets were right, otherwise null.
+  #blame(at) {
+    let right = null, wrong = null, i = this.next;
+    while (i > 0 && this.notes[i - 1].time > at - NEAR) i--;
+    for (; i < this.notes.length && this.notes[i].time < at + NEAR; i++) {
+      const n = this.notes[i], closer = best => !best || Math.abs(at - n.time) < Math.abs(at - best.time);
+      if (n.state === 'hit') continue;
+      if (this.#fits(n.mask, this.strumFrets)) { if (closer(right)) right = n; }
+      else if (Math.abs(at - n.time) <= this.rules.window && closer(wrong)) wrong = n;
     }
-    return best;
+    if (wrong) tried(wrong, 'frets');
+    if (!right) return null;
+    tried(right, at < right.time ? 'early' : 'late');
+    return at - right.time;
   }
 
   #overstrum(t) {
-    const error = this.#strumError(this.strumAt);
+    const error = this.#blame(this.strumAt);
     this.strumAt = null;
     this.streak = 0;
     this.overstrums++;

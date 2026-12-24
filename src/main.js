@@ -276,10 +276,18 @@ $('folder').onchange = async e => {
   fromFolder = result.songs;
   refresh(added(result), result.songs[0]);
 };
-$('sng').onchange = async e => {
+$('sng').onchange = e => {
   const files = [...e.target.files];
-  $('note').textContent = 'Adding…';
   e.target.value = '';
+  addSongs(files);
+};
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();                                 // otherwise the browser opens the file
+  if (screen === 'songs' && e.dataTransfer.files.length) addSongs([...e.dataTransfer.files]);
+});
+async function addSongs(files) {
+  $('note').textContent = 'Adding…';
   const result = await findSongs(files);
   let note = added(result);
   try {
@@ -290,7 +298,7 @@ $('sng').onchange = async e => {
     note += " Your browser couldn't save them, so you'll need to add them again next time.";
   }
   refresh(note, result.songs[0]);
-};
+}
 $('forget').onclick = async () => {
   try { await clearSaved(); } catch { return refresh("Couldn't remove the saved songs."); }
   saved = [];

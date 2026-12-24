@@ -7,6 +7,7 @@ import { loadSaved, saveSong, clearSaved } from './saved.js';
 import { DIFFICULTIES } from './chart.js';
 import { demoSong } from './demo.js';
 import { Telemetry } from './telemetry.js';
+import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js';
 
 const $ = id => document.getElementById(id);
 // Smoothing edges takes almost half the drawing time on integrated graphics, so it's optional.
@@ -15,16 +16,25 @@ const view = new Renderer($('stage'), smooth);
 const telemetry = new Telemetry();
 let songs = [demoSong];
 let game = null;      // { engine, player, song, pick, diff }
-let screen = 'songs'; // songs | difficulty | loading | playing | paused | results
+let screen = 'songs'; // songs | difficulty | loading | playing | paused | results | tuning
 let rows = [], cursor = 0;
 
-// Milliseconds added to compensate for delay in the player's setup.
+// Milliseconds that make up for delays in the player's setup. `offset` holds back the
+// timing of strums, `look` holds back the picture. Both are relative to the sound.
 let offset = Number(localStorage.getItem('offset')) || 0;
+let look = Number(localStorage.getItem('look') ?? offset) || 0; // was one setting before
 const now = () => game.player.now() - offset / 1000;
+const seen = () => game.player.now() - look / 1000;
+function setTiming(newOffset, newLook) {
+  offset = newOffset; look = newLook;
+  localStorage.setItem('offset', offset); localStorage.setItem('look', look);
+  $('offset').value = offset; $('look').value = look;
+}
 
 function show(name, title, items, note = '') {
   screen = name; rows = items; cursor = 0;
-  $('menu').hidden = name === 'playing';
+  $('menu').hidden = name === 'playing' || name === 'tuning';
+  $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('title').textContent = title;
   $('note').textContent = note;
@@ -48,7 +58,10 @@ function mark() {
 }
 
 function songMenu(note = '') {
-  show('songs', 'Pick a song', songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })), note);
+  show('songs', 'Pick a song', [
+    ...songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })),
+    { label: 'Tune timing', detail: 'Match the picture to the sound', go: tune },
+  ], note);
 }
 
 async function choose(pick) {
@@ -79,13 +92,14 @@ async function play(pick, song, diff, stems) {
   engine.setFrets(input.buttons & 31, -10);
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
-  telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, display: view.info,
+  telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
     notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]) });
 }
 
 const state = () => {
   const e = game.engine;
-  return { screen, score: Math.floor(e.score), streak: e.streak, hits: e.hits, notesPassed: e.next, guitarConnected: input.connected };
+  return { screen, score: Math.floor(e.score), streak: e.streak, hits: e.hits, notesPassed: e.next, guitarConnected: input.connected,
+    audio: game.player.clockInfo };
 };
 
 // Browsers block sound until a click or key press; guitar buttons don't count.
@@ -106,6 +120,61 @@ async function soundOn() {
     ctx.addEventListener('statechange', check);
     check();
   });
+}
+
+async function tune() {
+  show('loading', 'Loading…', []);
+  await soundOn();
+  const player = new Player({ song: await tuneLoop(ctx.sampleRate) }, 0, 2, true);
+  const engine = new Engine(tuneNotes, { hit: n => view.flash(n.mask) });
+  game = { player, engine, song: { beats: tuneBeats }, end: Infinity, tuner: new Tuner(look, offset) };
+  show('tuning', '', []);
+  telemetry.start({ song: 'Timing test', difficulty: '', offsetMs: offset, lookMs: look, display: view.info, notes: [] });
+  drawTuner();
+}
+
+function tuneButton(button) {
+  const t = game.tuner, both = t.view === 'both';
+  if (button === 5 || button === 6) {
+    const audio = game.player.now(), was = t.view;
+    if (audio < -0.3) return;
+    const error = t.strum(audio);
+    game.engine.strum(now());
+    telemetry.add('tune', now(), { view: was, error, look, offset });
+    if (t.result && was === 'picture' && t.view === 'both') telemetry.add('tuned', now(), { result: t.result, look: t.look, offset: t.offset });
+  }
+  if (button === 3 && both) t.nudge(-5);
+  if (button === 4 && both) t.nudge(5);
+  if (button === 7) both ? t.measure() : (t.view = 'both');
+  if (button === 8) { telemetry.flush(now(), state()); telemetry.on = false; return quit(); }
+  setTiming(t.offset, t.look);
+  game.player.volume(t.view !== 'picture');
+  drawTuner();
+}
+
+const signed = ms => (ms > 0 ? '+' : ms < 0 ? '−' : '') + Math.abs(Math.round(ms)) + ' ms';
+function drawTuner() {
+  const t = game.tuner, both = t.view === 'both', r = t.result;
+  $('tuneTitle').textContent = { both: 'Tune timing', sound: 'Step 1 of 2: strum to the sound', picture: 'Step 2 of 2: strum to the picture' }[t.view];
+  $('tuneText').textContent = {
+    sound: 'The picture is hidden. Strum with each beat you hear. You don\'t need the frets.',
+    picture: 'The sound is off. Strum as each note crosses its ring. You don\'t need the frets.',
+    both: !r ? 'Do the notes cross the rings exactly when you hear them? Move them with blue and orange, or press minus to measure it.'
+      : !r.steady ? 'Your strums were too uneven to measure, so nothing was changed. Press minus to try again.'
+      : Math.abs(r.gap) < 8 ? `The picture and sound already matched (${signed(r.gap)} apart). Strum timing is set to ${signed(t.offset)}.`
+      : `The picture was ${Math.round(Math.abs(r.gap))} ms ${r.gap > 0 ? 'behind' : 'ahead of'} the sound. That's fixed now. Press minus to check it again.`,
+  }[t.view];
+  $('tuneHelp').textContent = both ? 'Blue (F): notes sooner. Orange (G): notes later. Minus: measure. Plus (Esc): done.' : 'Minus: cancel. Plus (Esc): done.';
+  $('tuneBar').hidden = both; $('tuneBar').value = both ? 0 : t.progress;
+  $('tuneLive').hidden = !both;
+  $('tuneLook').textContent = signed(t.look);
+  const errors = t.strums.map(x => x - t.offset);
+  $('tuneStrum').textContent = errors.length < 4 ? 'strum along to see' : `${signed(median(errors))} (give or take ${Math.round(spread(errors))})`;
+  $('tuneDots').replaceChildren(...errors.map((x, i) => {
+    const d = document.createElement('i');
+    d.style.left = 50 + Math.max(-50, Math.min(50, x / 1.5)) + '%'; d.style.opacity = 0.25 + 0.75 * (i + 1) / errors.length;
+    return d;
+  }));
 }
 
 async function pause() {
@@ -134,6 +203,7 @@ function results() {
 }
 
 const input = new Input(button => {
+  if (screen === 'tuning') return tuneButton(button);
   if (screen === 'playing') {
     if (button === 5 || button === 6) game.engine.strum(now());
     if (button === 8) pause();
@@ -145,8 +215,11 @@ const input = new Input(button => {
   if (button === 0) rows[cursor].go();
   if (button === 1 && screen === 'difficulty') songMenu();
   if (button === 8 && screen === 'paused') resume();
-}, frets => { if (screen === 'playing') game.engine.setFrets(frets, now()); },
-(source, was, held) => { if (screen === 'playing') telemetry.add('input', now(), { source, was, now: held }); });
+}, frets => {
+  if (screen === 'playing') game.engine.setFrets(frets, now());
+  if (screen === 'tuning') game.engine.setFrets(frets & 7, now()); // blue and orange move the notes
+},
+(source, was, held) => { if (screen === 'playing' || screen === 'tuning') telemetry.add('input', now(), { source, was, now: held }); });
 
 let fromFolder = [], saved = [];
 function refresh(note, select) {
@@ -191,14 +264,16 @@ $('forget').onclick = async () => {
 };
 $('smooth').checked = smooth;
 $('smooth').onchange = e => { localStorage.setItem('smooth', e.target.checked ? '1' : '0'); location.reload(); };
-$('offset').value = offset;
-$('offset').oninput = e => { offset = Number(e.target.value) || 0; localStorage.setItem('offset', offset); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+setTiming(offset, look);
+for (const id of ['offset', 'look']) $(id).onchange = () => setTiming(Number($('offset').value) || 0, Number($('look').value) || 0);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) screen === 'tuning' ? tuneButton(8) : pause();
+});
 
 // Input and rules run faster than the screen redraws, for tighter timing.
 setInterval(() => {
   input.poll();
-  if (screen !== 'playing') return;
+  if (screen !== 'playing' && screen !== 'tuning') return;
   const t = now();
   game.engine.update(t);
   if (t > game.end) results();
@@ -210,9 +285,9 @@ function frame(ms) {
   const e = game?.engine;
   const began = performance.now();
   // Draw for the moment this frame was due, not when the code got to run: steadier movement.
-  const t = e ? now() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
-  view.draw(t, e, game?.song.beats, input.buttons & 31, dt);
-  if (screen === 'playing') telemetry.frame(ms, performance.now() - began, now(), state());
+  const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
+  view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, input.buttons & 31, dt);
+  if (screen === 'playing' || screen === 'tuning') telemetry.frame(ms, performance.now() - began, now(), state());
   if (e) {
     $('score').textContent = Math.floor(e.score).toLocaleString();
     $('streak').textContent = e.streak;
@@ -221,7 +296,7 @@ function frame(ms) {
   $('pad').textContent = input.connected ? 'Guitar connected' : 'Press a button on the guitar to connect it';
   requestAnimationFrame(frame);
 }
-globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now() };
+globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };
 songMenu();
 requestAnimationFrame(frame);
 loadSaved().then(findSongs).then(r => { saved = r.songs; if (saved.length) refresh(''); }).catch(() => {});

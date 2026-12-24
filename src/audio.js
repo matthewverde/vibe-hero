@@ -3,12 +3,12 @@ export const ctx = new AudioContext({ latencyHint: 'interactive' });
 
 export class Player {
   // stems: { name: AudioBuffer }. Chart time 0 is `shift` seconds into the audio.
-  constructor(stems, shift, leadIn = 3) {
+  constructor(stems, shift, leadIn = 3, loop = false) {
     this.stems = stems; this.shift = shift;
     this.gains = {}; this.nodes = [];
     this.zero = ctx.currentTime + leadIn;  // context time of chart time 0
     for (const [name, buffer] of Object.entries(stems)) {
-      const src = new AudioBufferSourceNode(ctx, { buffer });
+      const src = new AudioBufferSourceNode(ctx, { buffer, loop });
       const gain = new GainNode(ctx, { gain: 0.8 });
       src.connect(gain).connect(ctx.destination);
       const at = this.zero - shift;
@@ -36,6 +36,15 @@ export class Player {
     }
     this.last = t;
     return this.smooth;
+  }
+
+  volume(on) { for (const g of Object.values(this.gains)) g.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.01); }
+
+  // What the browser says about its sound delay, and how far now() is from its own estimate.
+  get clockInfo() {
+    const s = ctx.getOutputTimestamp?.(), ms = x => +(x * 1000).toFixed(1);
+    return { outputLatencyMs: ms(ctx.outputLatency || 0), baseLatencyMs: ms(ctx.baseLatency || 0), sampleRate: ctx.sampleRate,
+      browserEstimateMinusGameMs: s?.performanceTime ? ms(s.contextTime + (performance.now() - s.performanceTime) / 1000 - this.zero - this.now()) : null };
   }
 
   // Silence the guitar on a miss, but only if it is a separate track.

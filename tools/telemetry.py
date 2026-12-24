@@ -151,6 +151,16 @@ class Recorder:
                 "live": clock() - run.last_seen < 2000, "runsRecorded": len(self.runs),
                 "driver": {"status": self.driver_status, "readings": run.driver_polls, "changes": len(run.driver)}}
 
+    def _timing(self, run, args):
+        strums = run.of("tune")
+        views = {v: stats([e["error"] for e in strums if e["view"] == v]) for v in ("sound", "picture", "both")}
+        audio = [e["state"]["audio"] for e in run.of("sync") if e.get("state", {}).get("audio")]
+        return {"song": run.info.get("song"), "startedWith": {"pictureMs": run.info.get("lookMs"), "strumsMs": run.info.get("offsetMs")},
+                "strumsVsSoundMs": views, "measurements": [{k: e[k] for k in ("result", "look", "offset")} for e in run.of("tuned")],
+                "strums": [[e["view"], round(e["error"]), e["look"], e["offset"]] for e in strums][-120:],
+                "audioClock": {"first": audio[0], "last": audio[-1], "outputLatencyMs": stats([a["outputLatencyMs"] for a in audio]),
+                               "browserEstimateMinusGameMs": stats([a["browserEstimateMinusGameMs"] for a in audio if a["browserEstimateMinusGameMs"] is not None])} if audio else None}
+
     def _performance(self, run, args):
         syncs = run.of("sync")
         frames = [f for e in syncs for f in e["frames"]]
@@ -263,4 +273,4 @@ class Recorder:
         return {"total": len(out), "events": out[:limit]}
 
 
-QUERIES = ("status", "performance", "notes", "misses", "compare", "inputs")
+QUERIES = ("status", "performance", "notes", "misses", "compare", "inputs", "timing")

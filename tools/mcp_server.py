@@ -18,6 +18,7 @@ TOOLS = {
     "note_results": ("notes", "Hits, misses, overstrums, whether strums tend to be early or late, and a suggested timing offset.", {}),
     "explain_misses": ("misses", "Why each missed note was missed, judged from the guitar input Windows recorded: wrong frets, early, late, no strum, or a game fault.", LIMIT),
     "compare_inputs": ("compare", "Compares guitar input recorded by Windows with what the game saw: lost or extra presses, and lag.", {}),
+    "timing_test": ("timing", "Results of the Tune timing screen: strums to sound alone and picture alone, the gap between them, and the browser's audio delay. Audio delay is recorded for songs too.", {}),
     "input_log": ("inputs", "Raw timeline of input changes from both Windows and the game, by song time in seconds.",
                   {"from": {"type": "number", "description": "Start, in song seconds"}, "to": {"type": "number", "description": "End, in song seconds"}, **LIMIT}),
 }

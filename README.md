@@ -25,7 +25,7 @@ only, and the public site records nothing.
 
 `tools/mcp_server.py` offers this to an assistant over MCP. Claude Code finds it through
 `.mcp.json` when started in this folder. Tools: `game_status`, `performance`,
-`note_results`, `explain_misses`, `compare_inputs`, `input_log`.
+`note_results`, `explain_misses`, `compare_inputs`, `timing_test`, `input_log`.
 
 ## Publish it
 
@@ -45,6 +45,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/input.js` | Guitar and keyboard |
 | `src/render.js` | Draws the highway with Three.js |
 | `src/demo.js` | The built-in song |
+| `src/tune.js` | The timing test, which matches picture, sound and strums |
 | `src/telemetry.js` | Reports to `serve.py` for debugging, on this computer only |
 | `src/main.js` | Menus, and ties everything together |
 

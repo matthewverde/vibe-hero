@@ -19,18 +19,36 @@
   #list button.on { background: #35c759; color: #0c1a10; outline: none; } small { font-size: 14px; opacity: .8; }
   #tools { margin-top: 24px; display: grid; gap: 14px; color: #c3c5ce; }
   #forget { justify-self: start; font: inherit; color: inherit; background: #23252e; border: 1px solid #5b5e6b; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-  #tools input { font: inherit; color: inherit; } #offset { width: 70px; background: #23252e; border: 1px solid #5b5e6b; border-radius: 6px; padding: 4px 8px; }
+  #tools input { font: inherit; color: inherit; } #offset, #look { width: 70px; background: #23252e; border: 1px solid #5b5e6b; border-radius: 6px; padding: 4px 8px; }
   #help { color: #a4a7b3; font-size: 14px; line-height: 1.6; margin: 24px 0 0; }
+  #tune { position: fixed; top: 0; left: 0; right: 0; padding: 24px; display: grid; justify-items: center; gap: 10px; text-align: center; background: #101116e6; }
+  #tune h2 { margin: 0; font-size: 26px; } #tune p { margin: 0; max-width: 62ch; color: #c3c5ce; line-height: 1.5; }
+  #tuneBar { width: min(420px, 80vw); accent-color: #35c759; }
+  #tuneLive { display: grid; gap: 10px; justify-items: center; font-variant-numeric: tabular-nums; }
+  #tuneDots { position: relative; width: min(420px, 80vw); height: 22px; border-radius: 6px; background: linear-gradient(#e8e9ec, #e8e9ec) center / 2px 100% no-repeat #23252e; }
+  #tuneDots i { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #35c759; }
+  #tuneScale { display: flex; justify-content: space-between; width: min(420px, 80vw); color: #a4a7b3; font-size: 14px; }
 </style>
 <canvas id="stage"></canvas>
 <div id="hud" hidden><b id="score">0</b><span>Score</span><b id="mult">1×</b><span>Multiplier</span><b id="streak">0</b><span>Streak</span></div>
+<div id="tune" hidden>
+  <h2 id="tuneTitle"></h2><p id="tuneText" role="status"></p>
+  <progress id="tuneBar" max="1" value="0" aria-label="Strums measured"></progress>
+  <div id="tuneLive">
+    <div>Picture moved: <b id="tuneLook"></b> &nbsp; Your strums: <b id="tuneStrum"></b></div>
+    <div id="tuneDots"></div><div id="tuneScale"><span>75 ms early</span><span>on time</span><span>75 ms late</span></div>
+  </div>
+  <p id="tuneHelp"></p>
+</div>
 <div id="menu"><div id="panel">
   <h1 id="title"></h1><p id="note" role="status"></p><div id="list"></div>
   <div id="tools">
     <label>Add .sng songs: <input id="sng" type="file" accept=".sng" multiple></label>
     <label>Add a songs folder: <input id="folder" type="file" webkitdirectory multiple></label>
     <button id="forget" hidden>Remove saved songs</button>
-    <label>Timing offset (ms): <input id="offset" type="number" step="5" min="-300" max="300"> Raise it if you have to play early to hit notes</label>
+    <div>Timing:
+      <label>picture <input id="look" type="number" step="5" min="-300" max="300"> ms</label>,
+      <label>strums <input id="offset" type="number" step="5" min="-300" max="300"> ms</label></div>
     <label><input id="smooth" type="checkbox"> Smooth edges (looks better, but needs a faster graphics chip)</label>
   </div>
   <p id="help"><span id="pad"></span><br>Guitar: strum to move, green to select, plus to pause.<br>Keyboard: A S D F G for frets, up/down arrows to strum, Esc to pause.</p>
@@ -38,17 +56,18 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/audio.js": "./src/audio.js?v=993e3e165a",
+    "./src/audio.js": "./src/audio.js?v=31fc4dc762",
     "./src/chart.js": "./src/chart.js?v=e71929c1f6",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
     "./src/engine.js": "./src/engine.js?v=0ec9413ae8",
-    "./src/input.js": "./src/input.js?v=b96bb97a06",
+    "./src/input.js": "./src/input.js?v=796cc40f30",
     "./src/library.js": "./src/library.js?v=62064622b7",
-    "./src/main.js": "./src/main.js?v=919b848bc7",
+    "./src/main.js": "./src/main.js?v=366b3df400",
     "./src/render.js": "./src/render.js?v=c857ede434",
     "./src/saved.js": "./src/saved.js?v=c3568f453d",
     "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",
-    "./src/telemetry.js": "./src/telemetry.js?v=a4ff4ead42"
+    "./src/telemetry.js": "./src/telemetry.js?v=a4ff4ead42",
+    "./src/tune.js": "./src/tune.js?v=b07b6bd287"
   }
 }
 </script>

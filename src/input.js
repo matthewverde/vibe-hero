@@ -2,7 +2,7 @@
 // 0-4 frets, 5 strum up, 6 strum down, 7 minus, 8 plus.
 const KEYS = { KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyG: 4,
   Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4,
-  ArrowUp: 5, ArrowDown: 6, Enter: 6, Escape: 8 };
+  ArrowUp: 5, ArrowDown: 6, Enter: 6, Escape: 8, Minus: 7 };
 
 export class Input {
   constructor(onPress, onFrets, onChange) {

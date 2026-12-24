@@ -64,7 +64,7 @@ class Tests(unittest.TestCase):
                              capture_output=True, text=True, timeout=20).stdout.splitlines()
         a, b, c = map(json.loads, out)
         self.assertEqual(a["result"]["serverInfo"]["name"], "fret-game")
-        self.assertEqual(len(b["result"]["tools"]), 6)
+        self.assertEqual(len(b["result"]["tools"]), 7)
         self.assertEqual(c["error"]["code"], -32601)
 
 

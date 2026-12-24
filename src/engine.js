@@ -14,14 +14,6 @@ export function matches(held, mask) {
   return (held & mask) !== 0 && held < mask * 2;       // singles: lower frets may be held
 }
 
-// Words for how far a strum was from its note (seconds, negative = early).
-export function timingWord(error) {
-  const ms = Math.round(error * 1000);
-  if (Math.abs(ms) <= 20) return 'Right on time';
-  if (Math.abs(ms) <= 45) return ms < 0 ? 'Slightly early' : 'Late';
-  return ms < 0 ? 'Way early' : 'Really late';
-}
-
 export class Engine {
   constructor(notes, on = {}, rules = {}) {
     this.rules = { ...RULES, ...rules };
@@ -30,12 +22,16 @@ export class Engine {
     this.next = 0;                  // first note not yet hit or missed
     this.frets = 0;
     this.score = 0; this.streak = 0; this.best = 0; this.hits = 0; this.overstrums = 0;
+    this.timed = 0; this.totalError = 0; // strums that were meant for a note, and how far off they were
     this.sustains = [];
     this.strumAt = null;            // a strum still waiting for the right frets
     this.freshFrets = false;        // frets changed since the last hit
     this.freeStrumUntil = -1;       // strumming a note already hit as a hammer-on is fine
     this.time = -Infinity;
   }
+
+  // Seconds, negative = early. Hammer-ons without a strum don't count: they may be fretted early on purpose.
+  get averageError() { return this.timed ? this.totalError / this.timed : null; }
 
   get multiplier() { return Math.min(4, 1 + Math.floor(this.streak / 10)); }
 
@@ -113,6 +109,7 @@ export class Engine {
     this.score += 50 * Math.max(1, count(n.mask)) * this.multiplier;
     this.freshFrets = false;
     this.freeStrumUntil = -1;
+    if (how === 'strum') { this.timed++; this.totalError += t - n.time; }
     if (n.len) { n.sustaining = true; this.sustains.push(n); }
     this.on.hit?.(n, t, how);
   }
@@ -139,8 +136,9 @@ export class Engine {
     this.strumAt = null;
     this.streak = 0;
     this.overstrums++;
+    if (error !== null) { this.timed++; this.totalError += error; }
     for (const s of this.sustains) s.sustaining = false;
     this.sustains = [];
-    this.on.overstrum?.(t, error);
+    this.on.overstrum?.(t);
   }
 }

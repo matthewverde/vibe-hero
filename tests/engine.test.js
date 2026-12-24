@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Engine, matches, timingWord } from '../src/engine.js';
+import { Engine, matches } from '../src/engine.js';
 
 const N = (time, mask, kind = 'strum', len = 0) => ({ time, mask, kind, len });
 
@@ -84,23 +84,17 @@ test('fretting a hammer-on early leaves its whole window free to strum', () => {
   assert.equal(e.hits, 2); assert.equal(e.overstrums, 0);
 });
 
-test('timing words', () => {
-  const words = [-0.06, -0.03, -0.02, 0, 0.02, 0.03, 0.06].map(timingWord);
-  assert.deepEqual(words, ['Way early', 'Slightly early', 'Right on time', 'Right on time', 'Right on time', 'Late', 'Really late']);
-});
-
-test('a strum outside the window reports how far off it was, but only with the right frets', () => {
-  const strumAt = (at, frets) => {
-    let got = 'none';
-    const e = new Engine([N(1, 2)], { overstrum: (t, error) => { got = error; } });
-    e.setFrets(frets, 0.5); e.strum(at); e.setFrets(16, at + 0.02); // already moving to the next note
-    e.update(1.4);
-    return got;
-  };
-  assert.ok(Math.abs(strumAt(0.9, 2) + 0.1) < 1e-9);
-  assert.ok(Math.abs(strumAt(1.1, 2) - 0.1) < 1e-9);
-  assert.equal(strumAt(0.9, 4), null);
-  assert.equal(strumAt(0.6, 2), null);
+test('average timing counts every strum meant for a note, including ones that missed', () => {
+  const e = new Engine([N(1, 1), N(2, 1), N(3, 1), N(3.2, 2, 'hopo')]);
+  assert.equal(e.averageError, null);
+  e.setFrets(1, 0.5); e.strum(1.03); e.strum(1.9);    // 30 ms late, then 100 ms early: too early to hit
+  e.update(2.5);
+  assert.deepEqual([e.hits, e.timed], [1, 2]);
+  assert.ok(Math.abs(e.averageError + 0.035) < 1e-9);
+  e.setFrets(4, 2.6); e.strum(2.95); e.update(3.05);  // wrong frets: says nothing about timing
+  assert.equal(e.timed, 2);
+  e.setFrets(1, 3.05); e.strum(3.05); e.setFrets(2, 3.16);
+  assert.deepEqual([e.hits, e.timed], [3, 3]);        // the hammer-on isn't counted
 });
 
 test('chords can be hammered on and pulled off, and canSkipStrum tells the truth', () => {

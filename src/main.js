@@ -1,4 +1,4 @@
-import { Engine, timingWord } from './engine.js';
+import { Engine } from './engine.js';
 import { Input } from './input.js';
 import { Player, ctx } from './audio.js';
 import { Renderer } from './render.js';
@@ -37,7 +37,6 @@ function show(name, title, items, note = '') {
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('timing').hidden = name !== 'playing';
-  $('timing').className = '';
   $('title').textContent = title;
   $('note').textContent = note;
   $('list').replaceChildren(...items.map((item, i) => {
@@ -87,9 +86,9 @@ async function play(pick, song, diff, stems) {
   if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
   const player = new Player(stems, song.audioShift);
   const engine = new Engine(song.tracks[diff], {
-    hit: (n, t, how) => { player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); if (how === 'strum') showTiming(t - n.time); },
+    hit: (n, t, how) => { player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); },
     miss: (n, t) => { player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
-    overstrum: (t, error) => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); if (error !== null) showTiming(error); },
+    overstrum: t => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
   });
   engine.setFrets(input.buttons & 31, -10);
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
@@ -99,13 +98,14 @@ async function play(pick, song, diff, stems) {
     beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
 }
 
-// How early or late the last strum was. Shown briefly under the rings.
-let timingUntil = 0;
-function showTiming(error) {
-  const word = timingWord(error);
-  setText('timing', word);
-  $('timing').className = word === 'Right on time' ? 'good' : error < 0 ? 'early' : 'late';
-  timingUntil = performance.now() + 900;
+// The early/late meter: the marker sits at the average of every strum so far.
+const METER = 0.05;                                   // seconds from the middle to either end
+function drawTiming(e) {
+  const off = e.averageError, ready = e.timed >= 4;   // the first few would jump around
+  const left = ready ? (50 + 50 * Math.max(-1, Math.min(1, off / METER))).toFixed(1) + '%' : '50%';
+  const mark = $('timingMark'), look = !ready ? 'waiting' : Math.abs(off) <= 0.01 ? 'good' : '';
+  if (mark.style.left !== left) mark.style.left = left;
+  if (mark.className !== look) mark.className = look;
 }
 
 const state = () => {
@@ -249,10 +249,11 @@ function results() {
   const e = game.engine;
   endRecording(true);
   game.player.stop();
-  const pct = Math.floor(e.hits / e.notes.length * 100);
+  const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000);
   show('results', `${Math.floor(e.score).toLocaleString()} points`, [
     { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
-    `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`);
+    `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
+    + (e.timed ? ` Your strums averaged ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : ''));
 }
 
 const input = new Input(button => {
@@ -369,7 +370,7 @@ function frame(ms) {
     setText('score', Math.floor(e.score).toLocaleString());
     setText('streak', String(e.streak));
     setText('mult', e.multiplier + '×');
-    if (ms > timingUntil && $('timing').className) $('timing').className = '';
+    if (screen === 'playing') drawTiming(e);
   }
 }
 globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };

@@ -12,8 +12,9 @@ import { demoSong } from './demo.js';
 import { Telemetry, local } from './telemetry.js';
 import { Scores } from './scores.js';
 import { MODIFIERS, Modifiers } from './modifiers.js';
+import { loadIncluded } from './included.js';
 import { Pads, noZoom } from './touch.js';
-import { Crowd } from './crowd.js';
+import { Crowd, partEnds, EARLY } from './crowd.js';
 import { Cheers } from './cheers.js';
 import { BLURBS, SHOWN_FOR, shuffled } from './blurbs.js';
 import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js';
@@ -70,6 +71,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
       under.textContent = item.under; both.append(item.label, under);
       b.replaceChildren(both);
     }
+    if (item.isOn) { const s = document.createElement('i'); s.className = 'switch'; b.append(s); b.setAttribute('role', 'switch'); }
     if (item.detail) { const s = document.createElement('small'); s.textContent = item.detail; b.append(s); }
     if (item.adjust) for (const [text, name, by] of [['−', 'less', -1], ['+', 'more', 1]]) {
       const step = document.createElement('button');
@@ -80,11 +82,17 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
     b.onfocus = () => { cursor = i; mark(false); };
     return b;
   }));
+  showSwitches();
   $('blurb').hidden = name !== 'main';
   clearInterval(blurbTimer);
   $('stats').hidden = name !== 'results';
   $('panel').classList.toggle('wide', name === 'results');
   mark();
+}
+
+// Items with isOn have a switch. Changing it in place lets it slide.
+function showSwitches() {
+  rows.forEach((item, i) => { if (item.isOn) $('list').children[i].setAttribute('aria-checked', item.isOn()); });
 }
 
 // The touch frets take the bottom of the screen, and the picture gets what's left.
@@ -132,7 +140,7 @@ function mainMenu(at = 0) {
 
 function songMenu(note = '', select = null) {
   show('songs', lead ? 'You lead: pick a song' : 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: lead ? '' : bestOf(s.name), go: () => choose(s) })),
-    note || (songs.length > 1 ? '' : 'Add your own with "Upload a song" at the top.'),
+    note || (saved.length || fromFolder.length ? '' : 'Add your own with "Upload a song" at the top.'),
     { back: () => mainMenu(), at: songs.findIndex(s => select && s.name === select.name && s.artist === select.artist) });
 }
 
@@ -304,10 +312,9 @@ function levelMenu(pick, song) {
 }
 
 function modifierMenu(pick, song, at = 0) {
-  show('modifiers', 'Modifiers', [{ label: 'Live Show', detail: modifiers.live ? 'On' : 'Off: casual',
-    under: 'The crowd cheers when you play well, and boos you off the stage when you don\'t. In casual play you can\'t fail.',
-    go: () => { modifiers.setLive(!modifiers.live); modifierMenu(pick, song, 0); } }, ...MODIFIERS.map((m, i) => ({ label: m.name, under: m.about, detail: modifiers.on.has(m.id) ? 'On' : 'Off',
-    go: () => { modifiers.toggle(m.id); modifierMenu(pick, song, i + 1); } }))],
+  show('modifiers', 'Modifiers', [{ label: 'Casual', under: 'Play without a crowd, so you can\'t get booed off the stage.',
+    isOn: () => modifiers.casual, go: () => { modifiers.setCasual(!modifiers.casual); showSwitches(); } },
+  ...MODIFIERS.map(m => ({ label: m.name, under: m.about, isOn: () => modifiers.on.has(m.id), go: () => { modifiers.toggle(m.id); showSwitches(); } }))],
     'These stay on for every song until you turn them off or close the game.' + (lead ? '' : ' No strumming and Only strumming have their own high scores.'),
     { back: () => levelMenu(pick, song), at });
 }
@@ -326,11 +333,11 @@ async function play(pick, song, diff, stems) {
   try {
     stems ??= await pick.loadStems(song);
     await soundOn();
-    if (modifiers.live) await Cheers.ready();
+    if (!modifiers.casual) await Cheers.ready();
   } catch (e) { return songMenu(`Couldn't play "${pick.name}": ${e.message}`); }
   if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
   const notes = modifiers.apply(song.tracks[diff]), first = notes[0], ticks = lead ? countIn(song, first) : [];
-  const crowd = modifiers.live ? new Crowd() : null;
+  const crowd = modifiers.casual ? null : new Crowd();
   cheers?.stop(); cheers = crowd && await Cheers.start();
   const player = new Player(stems, song.audioShift, Math.max(3, 1 - (ticks[0] ?? 0)));   // a slow count needs more time
   player.tick(ticks);
@@ -353,7 +360,7 @@ async function play(pick, song, diff, stems) {
   timingShown = -1;
   if (stage !== (lead ? SHEET : chosen)) newStage(lead ? SHEET : chosen);
   view.load({ ...song, notes });
-  game = { pick, song, diff, label: modifiers.label(diff), mods: modifiers.names, stems, player, engine, end: Math.max(song.end + 1.5, player.duration), lead, ticks, crowd };
+  game = { pick, song, diff, label: modifiers.label(diff), mods: modifiers.names, stems, player, engine, end: Math.max(song.end + 1.5, player.duration), lead, ticks, crowd, partEnds: crowd ? partEnds(song, notes) : [] };
   [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
   $('mods').textContent = game.mods;
   show('playing', '', []);
@@ -601,9 +608,9 @@ function booed() {
   $('stats').replaceChildren();
   show('results', 'Booed off the stage', [{ label: 'Try again', go: restart }, { label: 'Pick another song', go: quit }],
     `You got ${far}% of the way through. ` + (game.lead ? 'Play closer to the beat, and don\'t keep them waiting.' : 'The crowd forgives a few misses, but not many in a row.')
-    + ' For play without a crowd, turn off Live Show under Modifiers.');
+    + ' To play without a crowd, turn on Casual under Modifiers.');
 }
-const FAREWELL = { furious: 'The crowd nearly threw you out', booing: 'The crowd booed', quiet: 'The crowd clapped politely', cheering: 'The crowd cheered', nuts: 'The crowd went nuts' };
+const FAREWELL = { furious: 'The crowd nearly threw you out', booing: 'The crowd booed', restless: 'The crowd clapped politely', listening: 'The crowd cheered', hooked: 'The crowd went nuts' };
 const farewell = () => game.crowd ? `${FAREWELL[game.crowd.mood.id]}. ` : '';
 
 function results() {
@@ -673,10 +680,10 @@ addEventListener('keydown', e => {
   if (!e.repeat && performance.now() >= quietUntil) rows[cursor].go?.();
 }, true);
 
-let fromFolder = [], folderName = '', saved = [];
+let fromFolder = [], folderName = '', saved = [], included = []; // included: they come with the game
 function listSongs() {
   songs = [...saved, ...fromFolder].sort((a, b) => a.name.localeCompare(b.name));
-  songs.push(demoSong);
+  songs.push(...included, demoSong);                  // the player's own songs come first
 }
 async function readSaved() {
   const found = [];
@@ -746,6 +753,7 @@ setInterval(() => {
     const e = game.engine;
     if (game.lead && e.next > 0 && !e.done) game.crowd.wait(t - e.notes[e.next].time, t - (game.crowdAt ?? t));
     game.crowdAt = t;
+    if (t >= game.partEnds[0] - EARLY) { game.partEnds.shift(); cheers.applaud(game.crowd.energy); }
     if (game.crowd.gone) booed();
   }
 }, 4);
@@ -802,4 +810,9 @@ if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json())
 useTouch(matchMedia('(pointer: coarse)').matches);
 mainMenu();
 requestAnimationFrame(frame);
+loadIncluded().then(list => {
+  const at = songs[cursor];
+  included = list; listSongs();
+  if (screen === 'songs') songMenu('', at);
+}).catch(() => {});                                   // offline: the song made in code still works
 readSaved().then(() => { listSongs(); if (screen === 'songs') songMenu(); if (screen === 'settings') settings(cursor); }).catch(() => {});

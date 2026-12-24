@@ -1,5 +1,5 @@
 // Where each shout is in sounds/shouts.mp3: [start, length] in seconds, several takes by men and women.
-export const LOOP = 12, BEFORE = 0.25;     // of the background loops: how long, and what comes before
+export const LOOPS = { talk: 24, boo: 12, cheer: 12, nuts: 12 }, BEFORE = 0.25;   // the background loops: seconds of each, and what comes before
 export const SHOUTS = {
   boo: [[0.1, 1.81], [2.06, 2.165], [4.375, 1.47], [5.995, 2.16], [8.305, 2.195], [10.65, 1.425], [12.225, 1.69], [14.065, 1.64], [15.855, 1.895], [17.9, 1.87]],
   suck: [[19.92, 0.72], [20.79, 0.72], [21.66, 0.709], [22.519, 0.938], [23.607, 0.714], [24.471, 0.725], [25.346, 0.725], [26.221, 0.71]],

@@ -26,7 +26,8 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   `tests/input.test.js` covers this. Other controllers get the step-by-step setup.
 - Settings, scores and songs are kept in the player's browser (localStorage and IndexedDB). Keep
   reading data saved by older versions.
-- Songs never leave the player's computer. Don't commit or publish song files; they're copyrighted.
+- Songs never leave the player's computer. Don't commit or publish song files; they're copyrighted. The only exception is `songs/`:
+  songs generated for the game, which are ours to share. Credit how they were made in `songs/README.md`.
 - The public site records nothing. Telemetry is only for `serve.py` on this computer.
 - Both repositories are public: no personal details, email addresses or local paths.
 
@@ -43,9 +44,12 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   up to 70 ms off don't interrupt the music, or it would stutter. Strums over 0.75 s early are ignored, because
   jumping further felt awkward. There's no failing except in a Live Show. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
   or count down to a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
-- Live Show (`src/crowd.js`) is picked under Modifiers; without it, play is casual and can't be failed. The crowd follows the last 25 notes or so:
-  70% right keeps it quiet, on purpose. A lone miss hardly matters, but misses close together count more and more, until they end the song
-  (about 17 in a row). Hammer-ons lost only because of the miss before them don't add up. Shouts are rare: more often was distracting. Notes score the same, so high scores are shared, but only finished songs count.
+- Live Show (`src/crowd.js`) is the default. The Casual modifier turns it off, and then a song can't be failed. The crowd follows the last 25 notes or so.
+  A lone miss hardly matters, but misses close together count more and more, until they end the song
+  (about 17 in a row). Hammer-ons lost only because of the miss before them don't add up. Notes score the same, so high scores are shared, but only finished songs count.
+  The better the playing, the quieter the crowd, as cheering during the music was distracting. A faint murmur stays, because silence felt empty.
+  When a part of the song ends, cheering swells and fades like a bell curve over 5 to 11 seconds. A quick burst felt abrupt.
+  The worse, the louder: people chat instead of listening, and then boo. Shouts are rare during the music: more often was distracting.
   Its sounds (`sounds/`) are real recordings that are free to use, plus generated shouts over them. A crowd made in code sounded like cars.
   Only add sounds with a licence that allows it, and credit them in `sounds/README.md`.
 - Touchscreens (`src/touch.js`): a tap is a fret and a strum in one, judged by `tap` and `lift` in the engines. Fingers of a chord may land

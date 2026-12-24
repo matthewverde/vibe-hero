@@ -1,4 +1,5 @@
 node_modules/
 *.sng
+!songs/*.sng
 __pycache__/
 runs/

@@ -80,7 +80,8 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/road.js` | The rolling road view: plans a road from the song and bends the picture along it |
 | `src/orbit.js` | The orbit view: wraps the highway around a spinning record |
 | `src/constellation.js`, `phrases.js` | The constellation view, and how songs are split into phrases for it |
-| `src/demo.js` | The built-in song |
+| `src/demo.js` | The built-in song that's made in code |
+| `src/included.js`, `songs/` | The other songs that come with the game (AI-generated), downloaded when picked |
 | `src/listen.js` | Finds the strum and whammy bars of unfamiliar controllers |
 | `src/tune.js` | The timing test, which matches picture, sound and strums |
 | `src/telemetry.js` | Reports to `serve.py` for debugging, on this computer only |

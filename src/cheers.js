@@ -1,10 +1,9 @@
 // The sound of the crowd: recordings of real ones that loop, as loud as the mood asks for, and
 // people who shout over them. Where the recordings come from is in sounds/README.md.
 import { ctx } from './audio.js';
-import { loudness, Shouters } from './crowd.js';
-import { SHOUTS, LOOP, BEFORE } from './shouts.js';
+import { loudness, applause, swell, Shouters } from './crowd.js';
+import { SHOUTS, LOOPS, BEFORE } from './shouts.js';
 
-const LOOPS = ['boo', 'cheer', 'nuts'];
 const any = (a, b) => a + Math.random() * (b - a);
 
 async function load(name) {
@@ -29,7 +28,7 @@ export class Cheers {
 
   // Takes a moment the first time. A song can go on without its crowd's sound, so this never fails.
   static async ready() {
-    return sounds ??= Promise.all([...LOOPS, 'shouts'].map(async name => [name, await load(name)]))
+    return sounds ??= Promise.all([...Object.keys(LOOPS), 'shouts'].map(async name => [name, await load(name)]))
       .then(Object.fromEntries).catch(e => { console.warn('No crowd sounds:', e); sounds = null; return {}; });
   }
 
@@ -38,15 +37,20 @@ export class Cheers {
     // Leaves room for the song: together they would go past the loudest a speaker can play, and crackle.
     crowd.out = new GainNode(ctx, { gain: 0.8 });
     crowd.out.connect(new DynamicsCompressorNode(ctx, { threshold: -14, knee: 6, ratio: 10, attack: 0.003, release: 0.15 })).connect(new GainNode(ctx, { gain: 0.5 })).connect(ctx.destination);
-    for (const name of LOOPS.filter(n => buffers[n])) {
-      // The recording runs on past both ends of its loop, because MP3 files start and end with a bit of silence.
-      const s = new AudioBufferSourceNode(ctx, { buffer: buffers[name], loop: true, loopStart: BEFORE, loopEnd: BEFORE + LOOP }), g = new GainNode(ctx, { gain: 0 });
-      s.connect(g).connect(crowd.out); s.start(0, any(BEFORE, BEFORE + LOOP));
-      crowd.gains[name] = g.gain; crowd.nodes.push(s);
-    }
+    crowd.buffers = buffers;
+    for (const name of ['talk', 'boo'].filter(n => buffers[n])) { const s = crowd.loop(name); crowd.gains[name] = s.volume; crowd.nodes.push(s); }
     crowd.shouts = buffers.shouts;
     if (crowd.shouts) { crowd.echo = new ConvolverNode(ctx, { buffer: hall() }); crowd.echo.connect(crowd.out); }
     return crowd;
+  }
+
+  // Starts one of the background sounds somewhere in the middle. Its `volume` starts at 0.
+  loop(name) {
+    // The recording runs on past both ends of its loop, because MP3 files start and end with a bit of silence.
+    const s = new AudioBufferSourceNode(ctx, { buffer: this.buffers[name], loop: true, loopStart: BEFORE, loopEnd: BEFORE + LOOPS[name] }), g = new GainNode(ctx, { gain: 0 });
+    s.connect(g).connect(this.out); s.start(0, any(BEFORE, BEFORE + LOOPS[name]));
+    s.volume = g.gain;
+    return s;
   }
 
   // Call often. Crowds take a moment to change their mind.
@@ -55,8 +59,21 @@ export class Cheers {
     if (shout) this.shout(shout);
     if (Math.abs(energy - this.energy) < 0.005) return;
     this.energy = energy;
-    const loud = loudness(energy);
-    for (const [name, gain] of Object.entries(this.gains)) gain.setTargetAtTime(loud[name] * 0.7, ctx.currentTime, seconds);
+    for (const [name, loud] of Object.entries(loudness(energy))) this.gains[name]?.setTargetAtTime(loud * 0.8, ctx.currentTime, seconds);
+  }
+
+  // Cheers for the part that's ending, if it was played well.
+  applaud(energy, shouts = 1 + Math.round(2 * applause(energy))) {
+    const much = applause(energy), t = ctx.currentTime;
+    if (!much) return;
+    const { seconds, ...sounds } = swell(much);
+    for (const [name, curve] of Object.entries(sounds)) {
+      if (!this.buffers[name] || !Math.max(...curve)) continue;
+      const s = this.loop(name);
+      s.volume.setValueCurveAtTime(curve.map(x => x * 0.85), t, seconds);
+      s.stop(t + seconds); this.voices.add(s); s.onended = () => this.voices.delete(s);
+    }
+    for (let i = 0; i < shouts; i++) this.shout(this.shouters.pick(energy), seconds * any(0.25, 0.65));   // around the loudest moment
   }
 
   // One person somewhere in the crowd: each time another voice, a bit higher or lower, nearer or further away.
@@ -77,8 +94,9 @@ export class Cheers {
   // After the show: one last reaction, which dies down.
   finish(energy) {
     this.follow(energy, 0.15);
-    for (let i = 0; i < 6; i++) { const what = this.shouters.pick(energy); if (what) this.shout(what, 0.2 + i * 0.45 + any(0, 0.3)); }
-    for (const g of Object.values(this.gains)) g.setTargetAtTime(0, ctx.currentTime + 3, 1.2);
+    if (applause(energy)) this.applaud(energy, 6);
+    else for (let i = 0; i < 6; i++) { const what = this.shouters.pick(energy); if (what) this.shout(what, 0.2 + i * 0.45 + any(0, 0.3)); }
+    for (const name of ['talk', 'boo']) this.gains[name]?.setTargetAtTime(0, ctx.currentTime + 3, 1.2);
     for (const n of this.nodes) n.stop(ctx.currentTime + 9);
     this.nodes = [];
   }

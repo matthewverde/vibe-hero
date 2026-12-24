@@ -2,17 +2,19 @@
 
 The game posts its events here (via serve.py). While a song is running, a thread also
 reads the guitar through the Windows joystick API, outside the browser. Only the Pico
-guitar adapter is read, never the keyboard. Everything stays in memory.
+guitar adapter is read, never the keyboard. Runs are kept as files by history.py.
 All times are milliseconds on this process's perf_counter clock.
 """
 import bisect
 import collections
-import ctypes
-import sys
 import threading
 import time
 
-BUTTONS = ("green", "red", "yellow", "blue", "orange", "strum_up", "strum_down", "minus", "plus")
+from tools.guitar import BUTTONS, SUPPORTED, Guitar
+from tools.history import History
+from tools.load import Load
+from tools.practice import coach, fret_names, median
+
 FRETS = 0b11111
 STRUM = 0b1100000
 WINDOW = 70          # ms, same as WINDOW in src/engine.js
@@ -21,10 +23,6 @@ MATCH = 120          # ms, furthest apart one press can be in the two logs
 
 def clock():
     return time.perf_counter() * 1000
-
-
-def fret_names(mask):
-    return "+".join(n for i, n in enumerate(BUTTONS[:5]) if mask >> i & 1) or "open"
 
 
 def fits(held, mask):
@@ -44,11 +42,58 @@ def stats(values):
 
 class Run:
     def __init__(self, info):
+        self.id = time.strftime("%Y-%m-%d_%H-%M-%S")
         self.info = info
         self.events, self.syncs, self.driver = [], [], []
+        self.load = []               # [(at, reading)] from load.py
+        self.changed = False         # since it was last saved
         self.driver_polls = 0
         self.driver_start = None     # buttons already down when recording began
         self.last_seen = clock()
+
+    def add(self, e):
+        self.events.append(e)
+        self.changed = True
+        if e.get("song") is not None:
+            self.syncs.append((e["at"], e["song"]))
+
+    def data(self):
+        return {"info": self.info, "events": list(self.events), "driver": list(self.driver), "driverStart": self.driver_start,
+                "driverPolls": self.driver_polls, "load": list(self.load)}
+
+    @classmethod
+    def restore(cls, run_id, data):
+        run = cls(data["info"])
+        run.id, run.last_seen = run_id, float("-inf")
+        for e in data["events"]:
+            run.add(e)
+        run.driver = [tuple(d) for d in data["driver"]]
+        run.driver_start, run.driver_polls, run.load = data["driverStart"], data["driverPolls"], data["load"]
+        run.changed = False
+        return run
+
+    def summary(self):
+        notes = self.info.get("notes", [])
+        hits, misses = self.of("hit"), self.of("miss")
+        errors = [(e["noteTime"] - notes[e["note"]][0]) * 1000 for e in hits if e["how"] == "strum"]
+        played = len(hits) + len(misses)
+        last = next((e["state"] for e in reversed(self.events) if e.get("state")), {})
+        end = next((e for e in reversed(self.events) if e["type"] == "end"), {})
+        out = {"id": self.id, "song": self.info.get("song"), "difficulty": self.info.get("difficulty"), "totalNotes": len(notes),
+               "notesPlayed": played, "hits": len(hits), "hitPercent": round(100 * len(hits) / played, 1) if played else None,
+               "overstrums": len(self.of("overstrum")), "bestStreak": self._best_streak(), "score": end.get("score", last.get("score")),
+               "finished": bool(notes) and played == len(notes), "offsetMs": self.info.get("offsetMs"),
+               "strumsUsuallyMs": round(median(errors)) if errors else None}
+        if self.info.get("imported"):
+            out["imported"] = True
+        return out
+
+    def _best_streak(self):
+        best = streak = 0
+        for e in self.of("hit", "miss", "overstrum"):
+            streak = streak + 1 if e["type"] == "hit" else 0
+            best = max(best, streak)
+        return best
 
     def of(self, *types):
         return [e for e in self.events if e["type"] in types]
@@ -67,12 +112,17 @@ class Run:
 
 
 class Recorder:
-    def __init__(self, capture=True):
+    def __init__(self, capture=True, folder=None):
         self.runs = collections.deque(maxlen=5)
+        self.history = History(folder) if folder else None
+        self.loaded = {}                 # runs read back from files
         self.lock = threading.Lock()
         self.driver_status = "not started"
-        if capture and sys.platform == "win32":
+        if folder:
+            threading.Thread(target=self._save_often, daemon=True).start()
+        if capture and SUPPORTED:
             threading.Thread(target=self._capture, daemon=True).start()
+            threading.Thread(target=self._watch_load, daemon=True).start()
         elif capture:
             self.driver_status = "only available on Windows"
 
@@ -80,15 +130,18 @@ class Recorder:
         with self.lock:
             for e in events:
                 if e["type"] == "start":
-                    self.runs.append(Run(e))
+                    run, n = Run(e), 1
+                    first = run.id
+                    while any(r.id == run.id for r in self.runs) or (self.history and self.history.path(run.id).exists()):
+                        n += 1
+                        run.id = f"{first}-{n}"
+                    self.runs.append(run)
                     continue
                 if not self.runs:
                     continue
                 run = self.runs[-1]
                 run.last_seen = clock()
-                run.events.append(e)
-                if e.get("song") is not None:
-                    run.syncs.append((e["at"], e["song"]))
+                run.add(e)
 
     def add_driver(self, at, mask):
         with self.lock:
@@ -100,55 +153,130 @@ class Recorder:
                     run.driver.append((at, mask))
                 run.driver_polls += 1
 
+    def _live(self):
+        with self.lock:
+            return bool(self.runs) and clock() - self.runs[-1].last_seen < 3000
+
     def _capture(self):
-        class Info(ctypes.Structure):
-            _fields_ = [(n, ctypes.c_uint32) for n in "size flags x y z r u v buttons number pov r1 r2".split()]
-        mm = ctypes.WinDLL("winmm")
-        mm.timeBeginPeriod(1)
-        caps, info = ctypes.create_string_buffer(1024), Info()
-        info.size, info.flags = ctypes.sizeof(Info), 0x80      # JOY_RETURNBUTTONS
-        pad = None
+        guitar = Guitar()
         while True:
-            with self.lock:
-                live = bool(self.runs) and clock() - self.runs[-1].last_seen < 3000
-            if not live:
+            if not self._live():
                 time.sleep(0.05)
-                continue
-            if pad is None:
-                for i in range(16):
-                    # Caps start with 16-bit manufacturer and product IDs; 2E8A is the Pico.
-                    if mm.joyGetDevCapsW(i, caps, 728) == 0 and caps.raw[:2] == b"\x8a\x2e" and mm.joyGetPosEx(i, ctypes.byref(info)) == 0:
-                        pad = i
-                        break
-                else:
-                    self.driver_status = "guitar not found"
-                    time.sleep(1)
+            elif guitar.pad is None and not guitar.find():
+                self.driver_status = "guitar not found"
+                time.sleep(1)
+            else:
+                reading = guitar.read()
+                if reading is None:
+                    self.driver_status = "guitar disconnected"
                     continue
-            if mm.joyGetPosEx(pad, ctypes.byref(info)):
-                pad, self.driver_status = None, "guitar disconnected"
-                continue
-            self.driver_status = "recording"
-            self.add_driver(clock(), info.buttons & 0x1FF)
-            time.sleep(0.001)
+                self.driver_status = "recording"
+                self.add_driver(clock(), reading[0])
+                time.sleep(0.001)
+
+    def _watch_load(self):
+        try:
+            load = Load()
+        except OSError:
+            return
+        was_live = False
+        while True:
+            time.sleep(2)
+            live = self._live()
+            if live:
+                reading = load.read()
+                if was_live:                          # the first one covers the time before the song
+                    with self.lock:
+                        self.runs[-1].load.append((clock(), reading))
+            was_live = live
+
+    # ---- keeping runs ----
+
+    def _save_often(self):
+        while True:
+            time.sleep(1)
+            self.save()
+
+    def save(self, everything=False):
+        """Save runs that changed and have gone quiet."""
+        if not self.history:
+            return
+        with self.lock:
+            due = [r for r in self.runs if r.changed and (everything or r is not self.runs[-1] or clock() - r.last_seen > 2500)]
+            for r in due:
+                r.changed = False
+        for r in due:
+            if len(r.of("hit", "miss")) >= 10:        # not worth keeping otherwise
+                try:
+                    self.history.save(r.id, r.summary(), r.data())
+                except OSError as e:
+                    print("Couldn't save a run:", e, flush=True)
+
+    def _all_ids(self):
+        """Every run, newest first."""
+        with self.lock:
+            ids = {r.id for r in self.runs}
+        return sorted(ids | (self.history.ids() if self.history else set()), reverse=True)
+
+    def _get(self, run_id):
+        with self.lock:
+            found = next((r for r in self.runs if r.id == run_id), None)
+        if found:
+            return found
+        if run_id not in self.loaded:
+            while len(self.loaded) >= 8:
+                self.loaded.pop(next(iter(self.loaded)))
+            self.loaded[run_id] = Run.restore(run_id, self.history.load(run_id))
+        return self.loaded[run_id]
+
+    def _summaries(self, song=None):
+        """(run number, summary) for songs, newest first."""
+        with self.lock:
+            here = {r.id: r for r in self.runs}
+        out = []
+        for n, run_id in enumerate(self._all_ids()):
+            s = here[run_id].summary() if run_id in here else self.history.summary(run_id)
+            if s and s["totalNotes"] and (not song or song.lower() in s["song"].lower()):
+                out.append((n, s))
+        return out
 
     # ---- queries used by the MCP server ----
 
     def query(self, name, args):
-        with self.lock:
-            if name not in QUERIES:
-                raise ValueError("Unknown query")
-            if not self.runs:
-                return {"message": "No song recorded yet. Play one at http://127.0.0.1:8123 first."}
-            back = int(args.get("run", 0))
-            if not 0 <= back < len(self.runs):
-                raise ValueError(f"Only {len(self.runs)} run(s) recorded")
-            return getattr(self, "_" + name)(self.runs[-1 - back], args)
+        if name not in QUERIES:
+            raise ValueError("Unknown query")
+        ids = self._all_ids()
+        if not ids:
+            return {"message": "No song recorded yet. Play one at http://127.0.0.1:8123 first."}
+        if name in ("history", "practice"):
+            return getattr(self, "_" + name)(args)
+        back = int(args.get("run", 0))
+        if not 0 <= back < len(ids):
+            raise ValueError(f"Only {len(ids)} run(s) recorded")
+        return getattr(self, "_" + name)(self._get(ids[back]), args)
+
+    def _history(self, args):
+        found = self._summaries(args.get("song"))
+        return {"total": len(found), "runs": [{"run": n, **s} for n, s in found[:int(args.get("limit", 20))]]}
+
+    def _practice(self, args):
+        found = [(n, s) for n, s in self._summaries(args.get("song")) if s["notesPlayed"] >= 10]
+        if not found:
+            return {"message": "No recorded runs of that song yet."}
+        latest = found[0][1]
+        same = [s for _, s in found if all(s[k] == latest[k] for k in ("song", "difficulty", "totalNotes"))]
+        return coach([self._get(s["id"]) for s in same[:max(1, int(args.get("runs", 3)))]], same)
+
+    def _recording(self, run, args):
+        """Everything needed to play the run's input through the rules again."""
+        return {"info": run.info, "end": run.syncs[-1][1] if run.syncs else 0, "summary": run.summary(),
+                "inputs": [{k: e[k] for k in ("song", "source", "was", "now")} for e in run.of("input")]}
 
     def _status(self, run, args):
         last = next((e["state"] for e in reversed(run.events) if e.get("state")), {})
         return {**{k: run.info.get(k) for k in ("song", "difficulty", "offsetMs")}, "totalNotes": len(run.info.get("notes", [])),
                 "songTime": run.syncs[-1][1] if run.syncs else None, **last,
-                "live": clock() - run.last_seen < 2000, "runsRecorded": len(self.runs),
+                "live": clock() - run.last_seen < 2000, "runsRecorded": len(self._all_ids()),
                 "driver": {"status": self.driver_status, "readings": run.driver_polls, "changes": len(run.driver)}}
 
     def _timing(self, run, args):
@@ -168,12 +296,18 @@ class Recorder:
         if not s:
             return {"message": "No frames recorded yet"}
         usual = s["median"]
-        slow = sorted(((max(e["frames"]), round(e["song"], 1)) for e in syncs if e["frames"]), reverse=True)[:8]
+        slow = sorted(((max(e["frames"]), round(e["song"], 1), e["at"]) for e in syncs if e["frames"]), reverse=True)[:8]
+        # Each reading covers the 2 seconds before it, so use the first one at or after the moment.
+        def busy(at):
+            r = next((r for t, r in run.load if at - 500 <= t <= at + 2500), None)
+            return {"computer": r} if r else {}
+        cpu, gpu = ([r[k] for _, r in run.load if r[k] is not None] for k in ("cpu", "gpu"))
         return {"averageFps": round(1000 / s["average"], 1), "typicalFps": round(1000 / usual, 1), "frameMs": s,
                 "framesOver1_5xTypical": sum(f > usual * 1.5 for f in frames),
                 "percentOver1_5xTypical": round(100 * sum(f > usual * 1.5 for f in frames) / len(frames), 2),
                 "javascriptDrawMs": stats([d for e in syncs for d in e["draws"]]),
-                "worstMoments": [{"songTime": t, "frameMs": f} for f, t in slow], "display": run.info.get("display")}
+                "worstMoments": [{"songTime": t, "frameMs": f, **busy(at)} for f, t, at in slow],
+                "computerPercent": {"cpu": stats(cpu), "busiestGraphicsChip": stats(gpu)} if run.load else None, "display": run.info.get("display")}
 
     def _notes(self, run, args):
         hits, misses, over = run.of("hit"), run.of("miss"), run.of("overstrum")
@@ -273,4 +407,4 @@ class Recorder:
         return {"total": len(out), "events": out[:limit]}
 
 
-QUERIES = ("status", "performance", "notes", "misses", "compare", "inputs", "timing")
+QUERIES = ("status", "performance", "notes", "misses", "compare", "inputs", "timing", "history", "practice", "recording")

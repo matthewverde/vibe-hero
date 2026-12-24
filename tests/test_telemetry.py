@@ -1,12 +1,15 @@
 """Run with: py -m unittest discover tests"""
 import json
+import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from tools import guitar, practice  # noqa: E402
 from tools.telemetry import Recorder  # noqa: E402
 
 G, R, DOWN = 1, 2, 64
@@ -64,8 +67,49 @@ class Tests(unittest.TestCase):
                              capture_output=True, text=True, timeout=20).stdout.splitlines()
         a, b, c = map(json.loads, out)
         self.assertEqual(a["result"]["serverInfo"]["name"], "fret-game")
-        self.assertEqual(len(b["result"]["tools"]), 7)
+        self.assertEqual(len(b["result"]["tools"]), 13)
         self.assertEqual(c["error"]["code"], -32601)
+
+    def test_runs_survive_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            notes = [[i / 4, G, "strum", 0] for i in range(1, 13)]
+            a = record(notes, [(1000, G), (1100, 0)], [(1004, G), (1104, 0)], [3], [(i, n[0] + 0.01) for i, n in enumerate(notes) if i != 3])
+            a.history = Recorder(capture=False, folder=folder).history
+            before = {q: a.query(q, {}) for q in ("notes", "misses", "compare", "performance", "recording", "inputs")}
+            a.save(everything=True)
+            b = Recorder(capture=False, folder=folder)
+            self.assertEqual(json.dumps({q: b.query(q, {}) for q in before}), json.dumps(before))
+            listed = b.query("history", {"song": "t"})["runs"]
+            self.assertEqual([(r["run"], r["hits"], r["notesPlayed"], r["bestStreak"]) for r in listed], [(0, 11, 12, 11)])
+            self.assertFalse(b.query("status", {})["live"])
+            pathlib.Path(folder, "2020-01-01_00-00-00.json.gz").write_bytes(b"damaged")
+            self.assertEqual(b.query("history", {})["total"], 1)
+
+    def test_accidental_starts_are_not_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            r = record([[2.0, G, "strum", 0]], [], [], [0])
+            r.history = Recorder(capture=False, folder=folder).history
+            r.save(everything=True)
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_practice_finds_the_weak_spot(self):
+        # 40 notes: the second section's green-to-red changes are missed half the time.
+        notes = [[i / 2, G, "strum", 0] for i in range(20)] + [[10 + i / 2, R if i % 2 else G, "strum", 0] for i in range(20)]
+        bad = [i for i in range(20, 40) if notes[i][1] == R]
+        r = record(notes, [], [], bad, [(i, n[0] + 0.03) for i, n in enumerate(notes) if i not in bad])
+        r.runs[0].info.update(difficulty="Expert", sections=[[0, "Intro"], [10, "Verse"]])
+        out = r.query("practice", {})
+        self.assertEqual([(s["name"], s["hitPercent"]) for s in out["sectionsInOrder"]], [("Intro", 100), ("Verse", 50)])
+        self.assertIn("Verse", out["practiceFirst"][0])
+        self.assertEqual(out["hardestFretChanges"][0]["name"], "green to red")
+        self.assertEqual(out["strumTiming"]["medianMs"], 30)
+        self.assertEqual(practice.section_of({}, 50)[1], "0:45-1:00")
+
+    def test_guitar_verdicts(self):
+        still = [(0, (32767,) * 6)] * 500
+        self.assertFalse(guitar.judge(still)["working"])
+        trembling = [(b, (100 + i % 3,) * 6) for i, b in enumerate([0, G, G | DOWN, 0] * 9)]
+        self.assertEqual(guitar.judge(trembling)["buttonsSeen"], ["green", "strum_down"])
 
 
 if __name__ == "__main__":

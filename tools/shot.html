@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Draws one moment of a recorded song, for the MCP server's screenshot tool. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Recorded moment</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; overflow: hidden; background: #101116; color: #e8e9ec; font: 20px system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  p { position: fixed; left: 24px; top: 16px; margin: 0; line-height: 1.5; white-space: pre; }
+</style>
+<canvas id="stage"></canvas><p id="text">Loading…</p>
+<script type="module">
+  import { Renderer } from '../src/render.js';
+  import { timingWord } from '../src/engine.js';
+  import { replay } from './replay.js';
+
+  const args = new URLSearchParams(location.search), at = Number(args.get('at')), text = document.getElementById('text');
+  try {
+    const recording = await (await fetch('/debug/recording?run=' + (Number(args.get('run')) || 0))).json();
+    if (!recording.info) throw new Error(recording.error ?? recording.message);
+    let word = '', flash = 0;
+    const said = (t, error) => { if (at - t < 0.9) word = `${timingWord(error)} (${Math.round(error * 1000)} ms)`; };
+    const e = replay(recording, { until: at, on: {
+      hit: (n, t, how) => { if (at - t < 0.15) flash |= n.mask; if (how === 'strum') said(t, t - n.time); },
+      overstrum: (t, error) => { if (error !== null) said(t, error); },
+    } });
+    const view = new Renderer(document.getElementById('stage'), true);
+    const beats = recording.info.beats.map(([time, measure]) => ({ time, measure: !!measure }));
+    if (flash) view.flash(flash);
+    const draw = () => { view.draw(at, e, beats, e.frets, 0); requestAnimationFrame(draw); };
+    draw();
+    text.textContent = `${recording.info.song} (${recording.info.difficulty}) at ${at.toFixed(2)} s\nScore ${Math.floor(e.score).toLocaleString()}   ${e.multiplier}×   Streak ${e.streak}\n${word}`;
+  } catch (e) { text.textContent = 'Error: ' + e.message; }
+</script>
+</html>

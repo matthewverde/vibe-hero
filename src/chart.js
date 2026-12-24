@@ -1,5 +1,5 @@
 // Reads Clone Hero charts (.chart and .mid) into one common song format:
-//   { meta, audioShift, end, beats: [{time, measure}], tracks: { Expert: [note] } }
+//   { meta, audioShift, end, beats: [{time, measure}], sections: [{time, name}], tracks: { Expert: [note] } }
 //   note = { time, len, mask, kind }   times in seconds; mask bits 0-4 = green..orange,
 //   mask 0 = open note; kind = 'strum' | 'hopo' | 'tap'
 // Audio position for chart time t is t + audioShift.
@@ -61,8 +61,9 @@ export function parseChart(text, ini = {}) {
     }
     tracks[diff] = [...chords.values()].filter(c => c.any);
   }
+  const marks = (sections.Events ?? []).map(([k, v]) => ({ tick: +k, text: v.replace(/^E\s+/, '').replace(/^"|"$/g, '') }));
   return build({
-    resolution, tempos, sigs, tracks, ini, info,
+    resolution, tempos, sigs, tracks, ini, info, marks,
     hopoTicks: Math.floor(resolution * 65 / 192),
     offset: Number(info.offset) || 0,
   });
@@ -83,7 +84,7 @@ export function parseMidi(buffer, ini = {}) {
 
   function readTrack(q, end) {
     const varint = () => { let v = 0, b; do { b = u8[q++]; v = v << 7 | b & 127; } while (b & 128 && q < end); return v; };
-    const t = { name: '', notes: [], sysex: [], texts: [] }, on = new Map();
+    const t = { name: '', notes: [], sysex: [], texts: [], marks: [] }, on = new Map();
     let tick = 0, status = 0;
     while (q < end) {
       tick += varint();
@@ -96,7 +97,7 @@ export function parseMidi(buffer, ini = {}) {
         else if (type >= 1 && type <= 7) {
           const text = decodeText(buffer.slice(s, q));
           if (type === 3 && !t.name) t.name = text.trim();
-          else t.texts.push(text);
+          else { t.texts.push(text); t.marks.push({ tick, text }); }
         }
       } else if (status === 0xf0 || status === 0xf7) {
         const n = varint();
@@ -157,12 +158,16 @@ export function parseMidi(buffer, ini = {}) {
   let hopoTicks = Math.floor(resolution / 3) + 1;
   if (/^(1|true)$/i.test(ini.eighthnote_hopo ?? '')) hopoTicks = Math.floor(resolution / 2) + 1;
   hopoTicks = Number(ini.hopo_frequency) || hopoTicks;
-  return build({ resolution, tempos, sigs, tracks, ini, info: {}, hopoTicks, offset: 0, midi: true });
+  const marks = midiTracks.find(t => t.name === 'EVENTS')?.marks ?? [];
+  return build({ resolution, tempos, sigs, tracks, ini, info: {}, marks, hopoTicks, offset: 0, midi: true });
 }
 
 const count = m => { let n = 0; for (; m; m &= m - 1) n++; return n; };
 
-function build({ resolution, tempos, sigs, tracks, ini, info, hopoTicks, offset, midi }) {
+// Named parts of the song, such as "Verse 1": "section Verse 1", "[section Verse 1]" or "[prc_verse_1]".
+const sectionName = text => text.match(/^\[?(?:section[ _]|prc_)(.+?)\]?$/i)?.[1].replace(/_/g, ' ').trim();
+
+function build({ resolution, tempos, sigs, tracks, ini, info, marks, hopoTicks, offset, midi }) {
   tempos = tempos.filter(t => t.bpm > 0).sort((a, b) => a.tick - b.tick);
   if (!tempos.length || tempos[0].tick > 0) tempos.unshift({ tick: 0, bpm: 120 });
   let time = 0;
@@ -214,6 +219,7 @@ function build({ resolution, tempos, sigs, tracks, ini, info, hopoTicks, offset,
     meta: { name: ini.name || info.name || 'Unknown song', artist: ini.artist || info.artist || '' },
     audioShift: delay ? -delay / 1000 : offset,
     end: seconds(endTick), beats, tracks: out,
+    sections: marks.map(m => ({ time: seconds(m.tick), name: sectionName(m.text) })).filter(s => s.name).sort((a, b) => a.time - b.time),
     streams: { song: info.musicstream, guitar: info.guitarstream, rhythm: info.rhythmstream, bass: info.bassstream },
   };
 }

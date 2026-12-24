@@ -16,16 +16,35 @@ It needs a web server because browsers won't load JavaScript modules from `file:
 
 `py -m unittest discover tests` checks the debugging tools below.
 
-## Debugging with an AI assistant
+## Check a downloaded song
 
-When the game runs through `serve.py`, it records each song: frame times, hits, misses and
-the input the game saw. On Windows, `serve.py` also reads the Pico guitar adapter directly
-(never the keyboard), so the two can be compared. The last five songs are kept in memory
-only, and the public site records nothing.
+Drag a `.sng` file or a song folder onto `check_song.bat`. It scans with Windows Defender,
+looks inside for anything that doesn't belong in a song, and checks that every note can be
+hit. It only reads the file. It needs Node.
+
+## Practice and debugging with an AI assistant
+
+When the game runs through `serve.py`, it records each song: frame times, hits, misses, the
+input the game saw, and how busy the computer was (including the names of the three busiest
+programs). On Windows, `serve.py` also reads the Pico guitar adapter directly (never the
+keyboard), so the two can be compared. Songs with at least 10 notes played are saved in
+`runs/`, which Git ignores; delete files there to forget them. The public site records nothing.
 
 `tools/mcp_server.py` offers this to an assistant over MCP. Claude Code finds it through
-`.mcp.json` when started in this folder. Tools: `game_status`, `performance`,
-`note_results`, `explain_misses`, `compare_inputs`, `timing_test`, `input_log`.
+`.mcp.json` when started in this folder.
+
+| Tool | Answers |
+|---|---|
+| `practice` | What should I practise in this song, and am I improving? |
+| `run_history` | How did my past runs go? |
+| `note_results`, `explain_misses` | How did that run go, and why did I miss those notes? |
+| `replay` | How would that run score with different rules? |
+| `screenshot` | What did the game look like at 1:23? |
+| `game_status` | What's happening right now? |
+| `performance` | Did it stutter, and was the computer busy? |
+| `guitar_check` | Is the guitar getting through? |
+| `check_song` | Is this download safe and playable? |
+| `compare_inputs`, `input_log`, `timing_test` | Is input being lost or delayed? |
 
 ## Publish it
 
@@ -48,6 +67,10 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/tune.js` | The timing test, which matches picture, sound and strums |
 | `src/telemetry.js` | Reports to `serve.py` for debugging, on this computer only |
 | `src/main.js` | Menus, and ties everything together |
+| `tools/telemetry.py`, `history.py` | Records songs, answers questions about them, and saves them |
+| `tools/practice.py` | Finds weak spots |
+| `tools/guitar.py`, `load.py` | Read the guitar and the computer's load through Windows |
+| `tools/replay.js`, `song_tools.mjs`, `shot.html` | Replays, song checks and screenshots, using the game's own code |
 
 The only controller recognised so far is the Raspberry Pi Pico guitar adapter
 (USB vendor ID `2E8A`). Star power and whammy effects aren't supported yet.

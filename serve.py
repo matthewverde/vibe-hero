@@ -1,15 +1,16 @@
 """Serve the game to this computer only, and open it. Stop with Ctrl+C."""
+import argparse
 import functools
 import http.server
 import json
 import pathlib
-import sys
 import urllib.parse
 import webbrowser
 
 from tools.telemetry import Recorder, clock
 
-ORIGINS = ("http://127.0.0.1:8123", "http://localhost:8123")
+ROOT = pathlib.Path(__file__).resolve().parent
+origins = runs = None
 recorder = None
 
 
@@ -24,10 +25,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def send_head(self):
+        # Recorded runs are only available through /debug/, which checks who is asking.
+        path = pathlib.Path(self.translate_path(self.path)).resolve()
+        if path == runs or runs in path.parents:
+            self.send_error(404)
+            return None
+        return super().send_head()
+
     # Debugging data for the game and tools/mcp_server.py. The checks stop other
     # websites open in the browser from reading or writing it.
     def _debug(self, make):
-        if "http://" + self.headers.get("Host", "") not in ORIGINS or self.headers.get("Origin", ORIGINS[0]) not in ORIGINS:
+        if "http://" + self.headers.get("Host", "") not in origins or self.headers.get("Origin", origins[0]) not in origins:
             return self.send_error(403)
         try:
             status, body = 200, make()
@@ -61,13 +70,19 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
-    root = str(pathlib.Path(__file__).resolve().parent)
-    recorder = Recorder()
-    server = Server(("127.0.0.1", 8123), functools.partial(Handler, directory=root))
-    print("Game running at http://127.0.0.1:8123 - press Ctrl+C to stop", flush=True)
-    if "--no-open" not in sys.argv:
-        webbrowser.open("http://127.0.0.1:8123")
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--no-open", action="store_true", help="don't open the browser")
+    args.add_argument("--port", type=int, default=8123)
+    args.add_argument("--runs", type=pathlib.Path, default=ROOT / "runs", help="where to keep recorded songs")
+    args = args.parse_args()
+    origins = (f"http://127.0.0.1:{args.port}", f"http://localhost:{args.port}")
+    runs = args.runs.resolve()
+    recorder = Recorder(folder=runs)
+    server = Server(("127.0.0.1", args.port), functools.partial(Handler, directory=str(ROOT)))
+    print(f"Game running at {origins[0]} - press Ctrl+C to stop", flush=True)
+    if not args.no_open:
+        webbrowser.open(origins[0])
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        recorder.save(everything=True)

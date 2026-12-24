@@ -1,6 +1,10 @@
 // The game rules. No graphics, audio or browser code, so it can be tested alone.
 export const WINDOW = 0.07;         // seconds either side of a note
-const STRUM_LENIENCY = 0.05;        // strum may come slightly before the frets
+export const RULES = {
+  window: WINDOW,
+  strumLeniency: 0.05,              // strum may come slightly before the frets
+  hammerOnsNeedStreak: true,        // after a mistake, the next note must be strummed
+};
 const SUSTAIN_POINTS = 50;          // per second
 
 const count = m => { let n = 0; for (; m; m &= m - 1) n++; return n; };
@@ -19,7 +23,8 @@ export function timingWord(error) {
 }
 
 export class Engine {
-  constructor(notes, on = {}) {
+  constructor(notes, on = {}, rules = {}) {
+    this.rules = { ...RULES, ...rules };
     this.notes = notes.map((n, index) => ({ ...n, index, state: 'waiting', held: 0 })); // waiting | hit | missed
     this.on = on;
     this.next = 0;                  // first note not yet hit or missed
@@ -41,7 +46,7 @@ export class Engine {
     this.freshFrets = true;
     if (this.strumAt !== null && this.#tryHit(t)) { this.strumAt = null; return; }
     const n = this.notes[this.next];
-    if (n && Math.abs(n.time - t) <= WINDOW) this.#tryLegato(n, t);
+    if (n && Math.abs(n.time - t) <= this.rules.window) this.#tryLegato(n, t);
   }
 
   strum(t) {
@@ -54,9 +59,9 @@ export class Engine {
 
   update(t) {
     const dt = Math.max(0, Math.min(t - this.time, 1));
-    if (this.strumAt !== null && t > this.strumAt + STRUM_LENIENCY) this.#overstrum(t);
+    if (this.strumAt !== null && t > this.strumAt + this.rules.strumLeniency) this.#overstrum(t);
     let n;
-    while ((n = this.notes[this.next]) && n.time < t - WINDOW) this.#miss(n, t);
+    while ((n = this.notes[this.next]) && n.time < t - this.rules.window) this.#miss(n, t);
     // Frets already in place for a hammer-on: take it as the note arrives.
     if (n && this.freshFrets && n.time <= t) this.#tryLegato(n, t);
 
@@ -80,18 +85,18 @@ export class Engine {
   // Whether a note can be played without strumming. For notes further ahead, this
   // assumes the ones before them get hit.
   canSkipStrum(n) {
-    return n.kind === 'tap' || (n.kind === 'hopo' && (n.index > this.next || this.streak > 0));
+    return n.kind === 'tap' || (n.kind === 'hopo' && (!this.rules.hammerOnsNeedStreak || n.index > this.next || this.streak > 0));
   }
 
   #tryLegato(n, t) {
     if (!this.canSkipStrum(n)) return;
     if (!this.#fits(n.mask)) return;
     this.#hit(n, t, 'legato');
-    this.freeStrumUntil = Math.max(t, n.time) + WINDOW; // the note's whole window, even if fretted early
+    this.freeStrumUntil = Math.max(t, n.time) + this.rules.window; // the note's whole window, even if fretted early
   }
 
   #tryHit(t) {
-    for (let i = this.next; i < this.notes.length && this.notes[i].time <= t + WINDOW; i++) {
+    for (let i = this.next; i < this.notes.length && this.notes[i].time <= t + this.rules.window; i++) {
       if (!this.#fits(this.notes[i].mask)) continue;
       while (this.next < i) this.#miss(this.notes[this.next], t);
       this.#hit(this.notes[i], t, 'strum');

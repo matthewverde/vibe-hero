@@ -95,7 +95,8 @@ async function play(pick, song, diff, stems) {
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
   telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
-    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]) });
+    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, rules: engine.rules,
+    beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
 }
 
 // How early or late the last strum was. Shown briefly under the rings.
@@ -232,14 +233,21 @@ async function pause() {
 async function resume() {
   await ctx.resume();
   show('playing', '', []);
+  telemetry.add('input', now(), { source: 'resume', was: game.engine.frets, now: input.buttons & 31 });
   game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
 }
-function restart() { const g = game; g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
-function quit() { game.player.stop(); game = null; ctx.resume(); songMenu(); }
+function restart() { const g = game; endRecording(false); g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
+function quit() { endRecording(false); game.player.stop(); game = null; ctx.resume(); songMenu(); }
+
+function endRecording(finished) {
+  const e = game.engine;
+  telemetry.add('end', now(), { finished, score: Math.floor(e.score), best: e.best });
+  telemetry.flush(now(), state()); telemetry.on = false;
+}
 
 function results() {
   const e = game.engine;
-  telemetry.flush(now(), state()); telemetry.on = false;
+  endRecording(true);
   game.player.stop();
   const pct = Math.floor(e.hits / e.notes.length * 100);
   show('results', `${Math.floor(e.score).toLocaleString()} points`, [

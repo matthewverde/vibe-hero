@@ -563,6 +563,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 $('upload').onclick = () => { $('upload').blur(); pickFiles('sng'); };
+$('songLinks').lastElementChild.onclick = e => e.currentTarget.blur();
 $('back').onclick = () => { $('back').blur(); goBack?.(); }; // blur, so Enter doesn't go back again
 
 // Input and rules run faster than the screen redraws, for tighter timing.

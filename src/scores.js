@@ -15,6 +15,16 @@ export class Scores {
   // Best first: [{ score, percent, streak, date }]
   list(song, difficulty, notes) { return this.all[key(song, difficulty, notes)] ?? []; }
 
+  // The highest score for a song on any difficulty: { score, difficulty }, or null.
+  best(song) {
+    let top = null;
+    for (const [k, [first]] of Object.entries(this.all)) {
+      const [, name, difficulty] = k.match(/^(.*)\|(.*)\|\d+$/s) ?? [];
+      if (name === song && first && !(top?.score >= first.score)) top = { score: first.score, difficulty };
+    }
+    return top;
+  }
+
   // Returns the place it earned (1 = best), or 0 if it isn't in the top five.
   add(song, difficulty, notes, entry) {
     if (!(entry.score > 0)) return 0;

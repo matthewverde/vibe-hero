@@ -34,7 +34,7 @@ function setTiming(newOffset, newLook) {
   localStorage.setItem('offset', offset); localStorage.setItem('look', look);
 }
 
-// items: { label, detail?, go?, adjust? }. back adds a Back row, also reached with red.
+// items: { label, under?, detail?, go?, adjust? }. back adds a Back row, also reached with red.
 function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   if (back) items = [...items, { label: 'Back', go: back }];
   screen = name; rows = items; cursor = Math.max(0, Math.min(at, items.length - 1)); goBack = back;
@@ -48,6 +48,11 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
     const b = document.createElement(item.adjust ? 'div' : 'button');
     b.className = 'row';
     b.append(item.label);
+    if (item.under) {
+      const both = document.createElement('span'), under = document.createElement('small');
+      under.textContent = item.under; both.append(item.label, under);
+      b.replaceChildren(both);
+    }
     if (item.detail) { const s = document.createElement('small'); s.textContent = item.detail; b.append(s); }
     if (item.adjust) for (const [text, name, by] of [['−', 'less', -1], ['+', 'more', 1]]) {
       const step = document.createElement('button');
@@ -76,7 +81,7 @@ function mainMenu(at = 0) {
 }
 
 function songMenu(note = '', select = null) {
-  show('songs', 'Pick a song', songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })),
+  show('songs', 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: bestOf(s.name), go: () => choose(s) })),
     note || (songs.length > 1 ? '' : 'You can add your own songs in Settings.'),
     { back: () => mainMenu(), at: songs.findIndex(s => select && s.name === select.name && s.artist === select.artist) });
 }
@@ -151,6 +156,11 @@ async function chooseButton(action) {
   else if (choice) mapping.setButton(choice.pad, action, choice.button);
   input.settle();                                     // the chosen button is probably still held down
   buttonMenu(action, choice ? `${ACTIONS[action]} is now ${choice.key ? 'key ' + keyName(choice.key) : 'guitar button ' + (choice.button + 1)}.` : undefined);
+}
+
+function bestOf(name) {
+  const top = scores.best(name);
+  return top ? `Best ${top.score.toLocaleString()} (${top.difficulty})` : 'No score yet';
 }
 
 function best(...song) {

@@ -19,3 +19,11 @@ test('works with damaged or blocked storage', () => {
   assert.equal(blocked.add('A', 'Easy', 1, { score: 5 }), 1);
   assert.equal(blocked.list('A', 'Easy', 1).length, 1);
 });
+
+test('best finds the highest score on any difficulty', () => {
+  const s = new Scores(storage());
+  s.add('A', 'Easy', 10, { score: 50 }); s.add('A', 'Expert', 30, { score: 90 }); s.add('A|B', 'Hard', 20, { score: 200 });
+  assert.deepEqual(s.best('A'), { score: 90, difficulty: 'Expert' });
+  assert.deepEqual(s.best('A|B'), { score: 200, difficulty: 'Hard' });
+  assert.equal(s.best('B'), null);
+});

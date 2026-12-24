@@ -77,8 +77,14 @@ export class Engine {
     return matches(frets, mask) || (holding !== 0 && matches(frets & ~(holding & ~mask), mask));
   }
 
+  // Whether a note can be played without strumming. For notes further ahead, this
+  // assumes the ones before them get hit.
+  canSkipStrum(n) {
+    return n.kind === 'tap' || (n.kind === 'hopo' && (n.index > this.next || this.streak > 0));
+  }
+
   #tryLegato(n, t) {
-    if (n.kind === 'strum' || (n.kind === 'hopo' && this.streak === 0)) return;
+    if (!this.canSkipStrum(n)) return;
     if (!this.#fits(n.mask)) return;
     this.#hit(n, t, 'legato');
     this.freeStrumUntil = Math.max(t, n.time) + WINDOW; // the note's whole window, even if fretted early

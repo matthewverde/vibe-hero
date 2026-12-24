@@ -102,3 +102,16 @@ test('a strum outside the window reports how far off it was, but only with the r
   assert.equal(strumAt(0.9, 4), null);
   assert.equal(strumAt(0.6, 2), null);
 });
+
+test('chords can be hammered on and pulled off, and canSkipStrum tells the truth', () => {
+  const e = new Engine([N(1, 1), N(1.15, 0b101, 'hopo'), N(1.3, 1, 'hopo'), N(2, 2), N(2.15, 0b110, 'hopo'), N(2.3, 2, 'hopo')]);
+  e.setFrets(1, 0.9); e.strum(1); e.setFrets(0b101, 1.15); e.setFrets(1, 1.3);
+  assert.equal(e.hits, 3);
+  assert.ok(e.canSkipStrum(e.notes[4]));          // fine as long as the note before it is hit
+  e.setFrets(2, 1.9); e.update(2.1);              // but it is not strummed: streak lost
+  assert.ok(!e.canSkipStrum(e.notes[4]));
+  e.setFrets(0b110, 2.15); assert.equal(e.hits, 3);
+  e.strum(2.16); assert.equal(e.hits, 4);
+  assert.ok(e.canSkipStrum(e.notes[5]));          // back on after one strum
+  e.setFrets(2, 2.3); assert.equal(e.hits, 5);
+});

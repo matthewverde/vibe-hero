@@ -186,6 +186,9 @@ function build({ resolution, tempos, sigs, tracks, ini, info, hopoTicks, offset,
       let hopo = !!prev && count(c.mask) <= 1 && c.mask !== prev.mask && c.tick - prev.tick <= hopoTicks;
       if (midi && hopo && count(prev.mask) > 1 && c.mask & prev.mask) hopo = false;
       if (c.flip) hopo = !hopo;
+      // This game's own rule: chords can be hammered on and pulled off too, in and out,
+      // when the frets change quickly enough, unless the chart asks for a strum.
+      else if (prev && c.mask !== prev.mask && c.tick - prev.tick <= hopoTicks) hopo = true;
       if (c.forceHopo) hopo = true;
       if (c.forceStrum) hopo = false;
       endTick = Math.max(endTick, c.tick + c.len);

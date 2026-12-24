@@ -12,7 +12,7 @@ test('.chart: timing across tempo change, HOPOs, flags, opens, chords, sustain',
   const n = s.tracks.Expert;
   assert.equal(s.meta.name, 'Test = Song');
   assert.deepEqual(n.map(x => x.mask), [1, 2, 2, 4, 3, 16, 0, 8]);
-  assert.deepEqual(n.map(x => x.kind), ['strum', 'hopo', 'strum', 'strum', 'strum', 'tap', 'strum', 'strum']);
+  assert.deepEqual(n.map(x => x.kind), ['strum', 'hopo', 'strum', 'strum', 'hopo', 'tap', 'strum', 'strum']);
   near(n[1].time, 0.125); near(n[6].time, 1); near(n[6].len, 1); near(n[7].time, 2);
   near(s.audioShift, 0.5);
   assert.deepEqual(s.beats.slice(0, 4).map(b => b.measure), [true, false, false, true]);
@@ -56,6 +56,18 @@ test('.mid: running status, velocity-0 offs, HOPO, forcing, tap and open SysEx, 
   ].sort((a, b) => a[0] - b[0])));
   const n = s.tracks.Expert;
   assert.deepEqual(n.map(x => x.mask), [1, 2, 4, 3, 1, 0, 16]);
-  assert.deepEqual(n.map(x => x.kind), ['strum', 'hopo', 'strum', 'strum', 'strum', 'strum', 'tap']);
+  assert.deepEqual(n.map(x => x.kind), ['strum', 'hopo', 'strum', 'strum', 'hopo', 'strum', 'tap']);
   near(n[1].len, 0); near(n[5].time, 1); near(n[5].len, 1); near(n[6].time, 3);
+});
+
+test('chords: hammer-on and pull-off when quick and different; strum when slow, repeated or forced', () => {
+  const kinds = parseMidi(midi([
+    [0, 0x90, 96, 100], [60, 96, 0],                                      // G
+    [120, 96, 100], [120, 98, 100], [180, 96, 0], [180, 98, 0],           // GY: hammer-on
+    [240, 96, 100], [240, 98, 100], [300, 96, 0], [300, 98, 0],           // GY again: strum
+    [360, 96, 100], [420, 96, 0],                                         // G: pull-off
+    [480, 97, 100], [480, 99, 100], [480, 102, 100], [540, 97, 0], [540, 99, 0], [540, 102, 0], // forced strum
+    [960, 96, 100], [960, 98, 100], [1020, 96, 0], [1020, 98, 0],         // slow: strum
+  ])).tracks.Expert.map(n => n.kind);
+  assert.deepEqual(kinds, ['strum', 'hopo', 'strum', 'hopo', 'strum', 'strum']);
 });

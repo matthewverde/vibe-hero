@@ -5,6 +5,7 @@ export const COLORS = [0x35c759, 0xff4b45, 0xffd52e, 0x4a9bff, 0xff9626];
 const OPEN = 0xb56bff, DEAD = 0x44464e;
 const SPEED = 9, AHEAD = 2.8, BEHIND = 0.35;   // units per second, seconds, seconds
 const laneX = i => (i - 2) * 1.1;
+const lanesOf = n => n.mask ? [0, 1, 2, 3, 4].filter(i => n.mask >> i & 1) : [null];
 
 export class Renderer {
   constructor(canvas, smooth = true) {
@@ -62,8 +63,9 @@ export class Renderer {
       gem: pool(() => { const m = new THREE.Mesh(gem); m.add(new THREE.Mesh(top)); m.children[0].position.y = 0.1; return m; }),
       bar: pool(() => new THREE.Mesh(box)),
       beat: pool(() => new THREE.Mesh(box)),
+      link: pool(() => new THREE.Mesh(box, white)),
     };
-    // Marker on each note: dark = strum, white = hammer-on, none = tap.
+    // Marker on each note: dark = strum, white = hammer-on or pull-off, none = tap.
     this.markers = { strum: dark, hopo: white, tap: null };
     this.beatMats = [flat(0x2c2e37), flat(0x5b5e6b)];
     this.resize();
@@ -89,9 +91,26 @@ export class Renderer {
     this.targets.forEach((t, i) => { if (!mask || mask >> i & 1) t.heat = 1; });
   }
 
+  // A line from the previous note, meaning this one needs no strum.
+  #link(pool, from, to, z) {
+    let best = null;                                  // join the closest pair of frets
+    for (const a of lanesOf(from)) for (const b of lanesOf(to)) {
+      const x1 = laneX(a ?? 2), x2 = laneX(b ?? 2);
+      if (!best || Math.abs(x1 - x2) < Math.abs(best[0] - best[1])) best = [x1, x2];
+    }
+    let [x1, x2] = best, z1 = z(from.time);
+    const z2 = z(to.time);
+    if (z2 >= -0.05) return;
+    if (z1 > 0) { x1 += (x2 - x1) * z1 / (z1 - z2); z1 = 0; } // start at the rings once it's played
+    const m = pool.take(), dx = x2 - x1, dz = z2 - z1;
+    m.position.set((x1 + x2) / 2, 0.07, (z1 + z2) / 2);
+    m.scale.set(0.1, 0.03, Math.hypot(dx, dz));
+    m.rotation.y = Math.atan2(dx, dz);
+  }
+
   draw(t, engine, beats, frets, dt) {
-    const { gem, bar, beat } = this.pools;
-    for (const p of [gem, bar, beat]) p.reset();
+    const { gem, bar, beat, link } = this.pools, pools = Object.values(this.pools);
+    for (const p of pools) p.reset();
     if (engine) {
       const z = time => -(time - t) * SPEED;
       for (const b of visible(beats, t)) {
@@ -103,7 +122,8 @@ export class Renderer {
         if (n.time > t + AHEAD) break;
         if (n.time + n.len < t - BEHIND) continue;
         const dead = n.state === 'missed' || (n.state === 'hit' && !n.sustaining);
-        const lanes = n.mask ? [0, 1, 2, 3, 4].filter(i => n.mask >> i & 1) : [null];
+        const lanes = lanesOf(n), skip = n.state === 'waiting' && engine.canSkipStrum(n);
+        if (skip && n.index > 0) this.#link(link, engine.notes[n.index - 1], n, z);
         for (const i of lanes) {
           const color = dead ? DEAD : i === null ? OPEN : COLORS[i], x = i === null ? 0 : laneX(i);
           if (n.len && !(n.state === 'hit' && n.held >= n.len)) {
@@ -120,7 +140,7 @@ export class Renderer {
             m.material = this.mats[color];
             m.position.set(0, 0.05, z(n.time)); m.scale.set(5.5, 0.14, 0.28);
           } else {
-            const m = gem.take(), marker = this.markers[n.kind];
+            const m = gem.take(), marker = n.kind === 'hopo' && !skip ? this.markers.strum : this.markers[n.kind];
             m.material = this.mats[color]; m.position.set(x, 0.1, z(n.time));
             m.children[0].visible = !!marker; if (marker) m.children[0].material = marker;
           }
@@ -128,7 +148,7 @@ export class Renderer {
         if (n.sustaining) this.targets.forEach((g, i) => { if (!n.mask || n.mask >> i & 1) g.heat = Math.max(g.heat, 0.55); });
       }
     }
-    for (const p of [gem, bar, beat]) p.hide();
+    for (const p of pools) p.hide();
     this.targets.forEach((g, i) => {
       const down = frets >> i & 1;
       g.cap.visible = !!down;

@@ -4,15 +4,22 @@ export const ctx = new AudioContext({ latencyHint: 'interactive' });
 export class Player {
   // stems: { name: AudioBuffer }. Chart time 0 is `shift` seconds into the audio.
   constructor(stems, shift, leadIn = 3, loop = false) {
-    this.stems = stems; this.shift = shift;
-    this.gains = {}; this.nodes = [];
+    this.stems = stems; this.shift = shift; this.loop = loop;
     this.zero = ctx.currentTime + leadIn;  // context time of chart time 0
+    this.guitarOn = true;
+    this.#start(0);
+  }
+
+  #start(fadeIn) {
+    const { stems, shift, loop } = this;
+    this.gains = {}; this.nodes = []; this.hushed = false;
     for (const [name, buffer] of Object.entries(stems)) {
       const src = new AudioBufferSourceNode(ctx, { buffer, loop });
-      const gain = new GainNode(ctx, { gain: 0.8 });
+      const gain = new GainNode(ctx, { gain: fadeIn ? 0 : 0.8 });
+      if (fadeIn) { gain.gain.setValueAtTime(0, ctx.currentTime); gain.gain.linearRampToValueAtTime(this.#level(name), ctx.currentTime + fadeIn); }
       if (name === 'guitar' && Object.keys(stems).length > 1) { // for the whammy bar
-        this.wobble = new DelayNode(ctx, { maxDelayTime: 0.05 });
-        src.connect(gain).connect(this.wobble).connect(ctx.destination);
+        if (!this.wobble) { this.wobble = new DelayNode(ctx, { maxDelayTime: 0.05 }); this.wobble.connect(ctx.destination); }
+        src.connect(gain).connect(this.wobble);
       } else src.connect(gain).connect(ctx.destination);
       const at = this.zero - shift;
       if (at >= ctx.currentTime) src.start(at);
@@ -20,6 +27,48 @@ export class Player {
       this.gains[name] = gain.gain; this.nodes.push(src);
     }
     this.smooth = null;
+  }
+
+  // Continues from another place in the song. What's heard skips the sound's delay, so that
+  // the clock is right from this very moment. A short fade hides the cut.
+  jump(time, guitarOn = true) {
+    this.guitarOn = guitarOn;
+    this.now();                            // brings the delay up to date
+    for (const g of Object.values(this.gains)) { g.cancelScheduledValues(ctx.currentTime); g.setTargetAtTime(0, ctx.currentTime, 0.003); }
+    for (const n of this.nodes) n.stop(ctx.currentTime + 0.03);
+    this.zero = ctx.currentTime - time - this.delay;
+    this.smooth = null;
+    this.#start(0.006);
+  }
+
+  get hasGuitar() { return !!this.stems.guitar && Object.keys(this.stems).length > 1; }
+  #level(name) { return name === 'guitar' && this.hasGuitar && !this.guitarOn ? 0 : 0.8; }
+
+  // Plays a piece of the guitar track from elsewhere in the song, over whatever is playing.
+  borrow(time, length) {
+    this.giveBack();
+    if (!this.hasGuitar) return;
+    const at = ctx.currentTime, src = new AudioBufferSourceNode(ctx, { buffer: this.stems.guitar }), gain = new GainNode(ctx, { gain: 0 });
+    gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(0.8, at + 0.004);
+    gain.gain.setTargetAtTime(0, at + length, 0.04);
+    src.connect(gain).connect(this.wobble);
+    src.start(at, Math.max(0, time + this.shift)); src.stop(at + length + 0.3);
+    src.onended = () => gain.disconnect();
+    this.borrowed = { src, gain };
+  }
+  giveBack() {
+    if (!this.borrowed) return;
+    const { src, gain } = this.borrowed, at = ctx.currentTime;
+    this.borrowed = null;
+    gain.gain.cancelScheduledValues(at); gain.gain.setTargetAtTime(0, at, 0.008); src.stop(at + 0.06);
+  }
+
+  // Silences the music while its clock keeps running, or brings it back.
+  hush(on) {
+    if (on === this.hushed) return;
+    this.hushed = on;
+    if (on) this.giveBack();
+    this.volume(!on);
   }
 
   get duration() {
@@ -44,7 +93,8 @@ export class Player {
     return this.smooth;
   }
 
-  volume(on) { for (const g of Object.values(this.gains)) g.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.01); }
+  volume(on) { for (const [name, g] of Object.entries(this.gains)) this.#fade(g, on ? this.#level(name) : 0); }
+  #fade(gain, to) { gain.cancelScheduledValues(ctx.currentTime); gain.setTargetAtTime(to, ctx.currentTime, 0.01); }
 
   // What the browser says about its sound delay, and how far now() is from its own estimate.
   get clockInfo() {
@@ -55,8 +105,8 @@ export class Player {
 
   // Silence the guitar on a miss, but only if it is a separate track.
   guitar(on) {
-    if (this.gains.guitar && Object.keys(this.gains).length > 1)
-      this.gains.guitar.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.01);
+    this.guitarOn = on;
+    if (this.hasGuitar) this.#fade(this.gains.guitar, on ? 0.8 : 0);
   }
 
   // Bends the guitar as the whammy bar moves (0-1), if it is a separate track. A slightly
@@ -67,5 +117,5 @@ export class Player {
     this.wobble.delayTime.setTargetAtTime(amount * 0.009, ctx.currentTime, 0.04);
   }
 
-  stop() { for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }
+  stop() { this.giveBack(); for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }
 }

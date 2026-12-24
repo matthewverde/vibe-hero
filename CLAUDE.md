@@ -13,7 +13,8 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   not in the middle of a song (`/debug/status` shows `live`). For anything else, refresh the page.
 - After any change in `src/`: `npm run stamp`, or browsers mix old and new scripts and a test fails.
 - Test: `npm test` and `py -m unittest discover tests`. For menu, input or drawing changes, also try it
-  in a real browser with a simulated controller (replace `navigator.getGamepads`) and look at a screenshot.
+  in a real browser with a simulated controller (replace `navigator.getGamepads`) and look at a screenshot,
+  and with the keyboard: Enter selects in menus but strums in songs.
 - Block `**/debug/**` requests in browser tests against `serve.py`, or they get saved in the player's `runs/`.
 - Publishing: ask first. Afterwards, wait for the new stamp to appear on the live site (GitHub may
   cache pages for 10 minutes) and check it there.
@@ -33,6 +34,15 @@ step and no npm dependencies. See `README.md` for what each file does and for th
 
 - Drawing is capped at 60 fps, and stops when nothing moves (menus, paused). Before that, an idle
   menu kept the GPU busy. Input and rules run on their own 4 ms timer.
+- Views (`src/views.js`) change only the picture, never rules, timing or scores. They extend `Renderer` and
+  share its note drawing. Its constructor calls `build()`, so set a view's options there, not in class
+  fields, and don't call `#private` methods from it (neither exists yet, and it crashes).
+- Rolling road: it never bends near the frets, and no hill may hide notes (`tests/views.test.js`).
+- "You lead" (`src/lead.js`) is a separate mode: the song waits until something is strummed. Timing is scored, and
+  wrong frets count half but still move the song on (the player's wish: a wrong note beats no note). Notes
+  up to 70 ms off don't interrupt the music, or it would stutter. It has no failing or limits on purpose, to
+  try the feel first. It always shows still sheet music (`sheet.js`): nothing may approach or count down to
+  a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
 - Hammer-on lines between notes are thin and coloured. Brighter or thicker ones were distracting, or
   looked like held notes.
 - The timing meter shows shares of the last 30 notes, not seconds, because note density varies.

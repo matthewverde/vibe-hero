@@ -71,3 +71,10 @@ test('chords: hammer-on and pull-off when quick and different; strum when slow, 
   ])).tracks.Expert.map(n => n.kind);
   assert.deepEqual(kinds, ['strum', 'hopo', 'strum', 'hopo', 'strum', 'strum']);
 });
+
+test('musical positions, time signatures and speeds are kept, for sheet music', () => {
+  const s = parseChart(`[Song]\n{\nResolution = 100\n}\n[SyncTrack]\n{\n0 = TS 3\n0 = B 120000\n300 = TS 6 3\n300 = B 90000\n}\n[ExpertSingle]\n{\n50 = N 0 0\n300 = N 1 150\n}`);
+  assert.deepEqual(s.tracks.Expert.map(n => [n.pos, n.hold]), [[0.5, 0], [3, 1.5]]);
+  assert.deepEqual(s.signatures, [{ pos: 0, num: 3, den: 4 }, { pos: 3, num: 6, den: 8 }]);
+  assert.deepEqual(s.tempos, [{ pos: 0, bpm: 120 }, { pos: 3, bpm: 90 }]);
+});

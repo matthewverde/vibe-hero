@@ -109,7 +109,12 @@ export class Engine {
     while ((n = this.notes[this.next]) && n.time < t - this.rules.window) this.#miss(n, t);
     // Frets already in place for a hammer-on: take it as the note arrives.
     if (n && this.freshFrets && n.time <= t) this.#tryLegato(n, t);
+    this.sustain(t);
+    if (dt || this.time === -Infinity) this.time = t;
+  }
 
+  // Follows held notes: whether they're still held, and their points.
+  sustain(t) {
     this.sustains = this.sustains.filter(s => {
       const ok = s.mask ? (this.frets & s.mask) === s.mask : this.frets === 0;
       if (!ok) { s.sustaining = false; return false; }
@@ -121,11 +126,10 @@ export class Engine {
       }
       return s.sustaining = s.held < s.len;
     });
-    if (dt || this.time === -Infinity) this.time = t;
   }
 
   // Frets still holding an earlier long note don't count against a new note.
-  #fits(mask, frets = this.frets) {
+  fits(mask, frets = this.frets) {
     let holding = 0;
     for (const s of this.sustains) holding |= s.mask;
     return matches(frets, mask) || (holding !== 0 && matches(frets & ~(holding & ~mask), mask));
@@ -138,7 +142,7 @@ export class Engine {
   }
 
   #tryLegato(n, t) {
-    if (!this.#fits(n.mask)) return;
+    if (!this.fits(n.mask)) return;
     if (!this.canSkipStrum(n)) { if (n.kind === 'hopo') tried(n, 'unstrummed'); return; }
     this.#hit(n, t, 'legato');
     this.freeStrumUntil = Math.max(t, n.time) + this.rules.window; // the note's whole window, even if fretted early
@@ -146,7 +150,7 @@ export class Engine {
 
   #tryHit(t) {
     for (let i = this.next; i < this.notes.length && this.notes[i].time <= t + this.rules.window; i++) {
-      if (!this.#fits(this.notes[i].mask)) continue;
+      if (!this.fits(this.notes[i].mask)) continue;
       while (this.next < i) this.#miss(this.notes[this.next], t);
       this.#hit(this.notes[i], t, 'strum');
       return true;
@@ -182,7 +186,7 @@ export class Engine {
     for (; i < this.notes.length && this.notes[i].time < at + NEAR; i++) {
       const n = this.notes[i], closer = best => !best || Math.abs(at - n.time) < Math.abs(at - best.time);
       if (n.state === 'hit') continue;
-      if (this.#fits(n.mask, this.strumFrets)) { if (closer(right)) right = n; }
+      if (this.fits(n.mask, this.strumFrets)) { if (closer(right)) right = n; }
       else if (Math.abs(at - n.time) <= this.rules.window && closer(wrong)) wrong = n;
     }
     if (wrong) tried(wrong, 'frets');

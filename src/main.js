@@ -1,9 +1,10 @@
 import { Engine } from './engine.js';
+import { LeadEngine, FLOW, soundOf } from './lead.js';
 import { Input } from './input.js';
 import { Mapping, ACTIONS, keyName, isPico } from './mapping.js';
 import { partName } from './listen.js';
 import { Player, ctx } from './audio.js';
-import { Renderer } from './render.js';
+import { VIEWS, SHEET, findView } from './views.js';
 import { findSongs } from './library.js';
 import { loadSaved, saveSong, removeSaved, clearSaved } from './saved.js';
 import { DIFFICULTIES } from './chart.js';
@@ -16,12 +17,15 @@ import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js
 const $ = id => document.getElementById(id);
 // Smoothing edges takes almost half the drawing time on integrated graphics, so it's optional.
 let smooth = localStorage.getItem('smooth') === '1';
-let view = new Renderer($('stage'), smooth);
+let chosen = findView(localStorage.getItem('view'));
+let stage = chosen, view = new chosen.View($('stage'), smooth); // stage: the kind of view on screen
+$('hud').className = view.hud;
 const telemetry = new Telemetry();
 const scores = new Scores(localStorage);
 const mapping = new Mapping(localStorage);
 let songs = [demoSong];
-let game = null;      // { engine, player, song, pick, diff }
+let game = null;      // { engine, player, song, pick, diff, lead: whether it's "You lead" }
+let lead = false;     // whether "You lead" was chosen, where the song waits for the player
 let screen = 'main';  // main | songs | difficulty | loading | playing | paused | results | tuning | asking | settings | timing | buttons | choosing | remove
 let rows = [], cursor = 0, quietUntil = 0, goBack = null;
 
@@ -96,12 +100,13 @@ function rotateBlurbs() {
 }
 
 function mainMenu(at = 0) {
-  show('main', 'Vibe Hero', [{ label: 'Play', go: () => songMenu() }, { label: 'Settings', go: () => settings() }], '', { at });
+  show('main', 'Vibe Hero', [{ label: 'Play', go: () => { lead = false; songMenu(); } },
+    { label: 'You lead', detail: 'Read the music, set the pace', go: () => { lead = true; songMenu(); } }, { label: 'Settings', go: () => settings() }], '', { at });
   rotateBlurbs();
 }
 
 function songMenu(note = '', select = null) {
-  show('songs', 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: bestOf(s.name), go: () => choose(s) })),
+  show('songs', lead ? 'You lead: pick a song' : 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: lead ? '' : bestOf(s.name), go: () => choose(s) })),
     note || (songs.length > 1 ? '' : 'Add your own with "Upload a song" at the top.'),
     { back: () => mainMenu(), at: songs.findIndex(s => select && s.name === select.name && s.artist === select.artist) });
 }
@@ -112,11 +117,12 @@ function settings(at = 0, note = '') {
     { label: 'Song folder', detail: fromFolder.length ? `${folderName}, ${plural(fromFolder.length, 'song')}` : 'Choose a folder', go: () => pickFiles('folder') },
     { label: 'Add songs', detail: '.sng files', go: () => pickFiles('sng') },
     { label: 'Remove songs', detail: saved.length ? `${saved.length} saved` : 'None saved', go: () => saved.length ? removeMenu() : settings(2, 'There are no saved songs to remove.') },
-    { label: 'Smooth edges', detail: smooth ? 'On' : 'Off', go: () => { setSmooth(!smooth); settings(3, smooth ? 'Looks better, but needs a faster graphics chip.' : ''); } },
+    { label: 'View', detail: chosen.name, go: () => viewMenu() },
+    { label: 'Smooth edges', detail: smooth ? 'On' : 'Off', go: () => { setSmooth(!smooth); settings(4, smooth ? 'Looks better, but needs a faster graphics chip.' : ''); } },
     { label: 'Timing', detail: `Picture ${signed(look)}, strums ${signed(offset)}`, go: () => timingMenu() },
     { label: 'Tune timing', detail: 'Measure it for me', go: () => tune() },
     { label: 'Button mapping', go: () => buttonMenu() },
-  ], note, { back: () => mainMenu(1), at });
+  ], note, { back: () => mainMenu(2), at });
 }
 
 // Browsers only open the file window after a click or key press, not a guitar button.
@@ -126,14 +132,25 @@ function pickFiles(id) {
   $(id).click();
 }
 
-// Edge smoothing is fixed when a canvas is first used, so this starts a new one.
+function viewMenu(at = VIEWS.indexOf(chosen)) {
+  show('views', 'View', VIEWS.map((v, i) => ({ label: v.name, under: v.about, detail: v === chosen ? 'Selected' : '',
+    go: () => { chosen = v; localStorage.setItem('view', v.id); newStage(); viewMenu(i); } })),
+    'Only the picture changes. Timing and scores work the same in every view. "You lead" always uses sheet music.', { back: () => settings(3), at });
+}
+
 function setSmooth(on) {
   smooth = on;
   localStorage.setItem('smooth', on ? '1' : '0');
+  newStage();
+}
+
+// Edge smoothing is fixed when a canvas is first used, so this starts a new one.
+function newStage(kind = chosen) {
   const old = $('stage'), canvas = old.cloneNode();
   view.dispose();
   old.replaceWith(canvas);
-  view = new Renderer(canvas, on);
+  stage = kind; view = new kind.View(canvas, smooth);
+  $('hud').className = view.hud;
   scene = '';
 }
 
@@ -143,8 +160,8 @@ function timingMenu(at = 0) {
     row('Picture', look, 0, v => setTiming(offset, v)),
     row('Strums', offset, 1, v => setTiming(v, look)),
     { label: 'Set both to 0', go: () => { setTiming(0, 0); timingMenu(2); } },
-  ], 'Raise Picture if notes reach the rings before you hear them. Raise Strums if your hits count as late. Guitar: blue for less, orange for more.',
-  { back: () => settings(4), at });
+  ], 'Raise Picture if notes reach the frets on screen before you hear them. Raise Strums if your hits count as late. Guitar: blue for less, orange for more.',
+  { back: () => settings(5), at });
 }
 
 function removeMenu() {
@@ -168,7 +185,7 @@ function buttonMenu(at = 0, note = 'Select one, then press the guitar button or 
     { label: 'Whammy bar', detail: !input.padId ? 'Plug in a guitar first' : mapping.whammy(input.padId) || isPico(input.padId) ? 'Ready' : 'Not set up', go: chooseWhammy },
     ...stepByStep ? [{ label: 'Set up step by step', detail: 'All buttons, one at a time', go: () => setUp(stepByStep) }] : [],
     { label: 'Back to normal', detail: 'Undo all changes', go: () => { mapping.reset(); buttonMenu(10, 'All buttons and keys are back to normal.'); } },
-  ], note, { back: () => settings(6), at });
+  ], note, { back: () => settings(7), at });
 }
 
 async function chooseWhammy() {
@@ -247,9 +264,17 @@ async function choose(pick) {
     const song = await pick.loadChart();
     const diffs = DIFFICULTIES.filter(d => song.tracks[d]);
     show('difficulty', pick.name, [
-      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${best(pick.name, d, song.tracks[d].length)}`, go: () => play(pick, song, d) })),
+      ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${lead ? '' : best(pick.name, d, song.tracks[d].length)}`, go: () => play(pick, song, d) })),
     ], '', { back: () => songMenu('', pick) });
   } catch (e) { songMenu(`Couldn't open "${pick.name}": ${e.message}`); }
+}
+
+// In "You lead", a wrong note sounds like the last time its frets came up in the song.
+function playInstead(player, { notes, frets }, n) {
+  const source = soundOf(notes, n.index, frets);
+  if (!source) return;
+  const until = notes[source.index + 1]?.time ?? Infinity;  // before the next note is heard
+  player.borrow(source.time, Math.max(0.12, Math.min(2, Math.max(source.len, 0.12, until - source.time - 0.02), until - source.time - 0.02)));
 }
 
 async function play(pick, song, diff, stems) {
@@ -260,7 +285,15 @@ async function play(pick, song, diff, stems) {
   } catch (e) { return songMenu(`Couldn't play "${pick.name}": ${e.message}`); }
   if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
   const player = new Player(stems, song.audioShift);
-  const engine = new Engine(song.tracks[diff], {
+  const engine = lead ? new LeadEngine(song.tracks[diff], {
+    hit: (n, t, how, moved) => {
+      const right = how !== 'wrong';
+      if (moved) player.jump(n.time + offset / 1000, right); else { player.hush(false); player.guitar(right); }
+      if (right) player.giveBack(); else playInstead(player, engine, n);
+      view.flash(right ? n.mask : engine.frets);
+    },
+    fix: n => { player.giveBack(); player.guitar(true); view.flash(n.mask); },
+  }) : new Engine(song.tracks[diff], {
     hit: (n, t, how) => { player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); },
     miss: (n, t) => { player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
     overstrum: t => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
@@ -268,9 +301,13 @@ async function play(pick, song, diff, stems) {
   engine.setFrets(input.buttons & 31, -10);
   engine.whammy = engine.whammyMark = input.whammy;
   timingShown = -1;
-  game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
+  if (stage !== (lead ? SHEET : chosen)) newStage(lead ? SHEET : chosen);
+  view.load({ ...song, notes: song.tracks[diff] });
+  game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration), lead };
+  [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
   show('playing', '', []);
-  telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
+  if (lead) return;                                   // the debugging tools only know the normal rules
+  telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, view: chosen.id, display: view.info,
     notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]), frets: engine.frets, whammy: engine.whammy, padMap: input.padId && mapping.pad(input.padId), rules: engine.rules,
     beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
 }
@@ -324,6 +361,8 @@ async function tune(step = 'sound', from = { look, offset }) {
   const player = new Player({ song: await tuneLoop(ctx.sampleRate) }, 0, 2, true);
   const engine = new Engine(tuneNotes, { hit: n => view.flash(n.mask) });
   game = { player, engine, song: { beats: tuneBeats }, end: Infinity, tuner: new Tuner(from.look, from.offset, step), saved: { look, offset } };
+  if (chosen.tuneOn && stage.id !== chosen.tuneOn) newStage(findView(chosen.tuneOn));
+  view.load(null);
   look = from.look; offset = from.offset;             // tried out here, saved only if applied
   show('tuning', '', []);
   telemetry.start({ song: 'Timing test', difficulty: '', offsetMs: offset, lookMs: look, display: view.info, notes: [] });
@@ -358,7 +397,8 @@ function leaveTuning(note, timing = game.saved) {
   if (game.player.nodes.length) stopTuning();
   setTiming(timing.offset, timing.look);
   game = null;
-  settings(5, note);
+  if (stage !== chosen) newStage();
+  settings(6, note);
 }
 function stopTuning() {
   telemetry.flush(now(), state()); telemetry.on = false;
@@ -390,8 +430,8 @@ function drawTuner() {
   $('tuneTitle').textContent = { live: 'Adjust by eye', sound: 'Step 1 of 2: strum to the sound', picture: 'Step 2 of 2: strum to the picture' }[t.view];
   $('tuneText').textContent = {
     sound: "The picture is hidden. Strum with each beat you hear. You don't need the frets. It moves on by itself.",
-    picture: "The sound is off. Strum as each note crosses its ring. You don't need the frets. It stops by itself.",
-    live: 'Do the notes cross the rings exactly when you hear them?',
+    picture: "The sound is off. Strum as each note reaches its fret on screen. You don't need the frets. It stops by itself.",
+    live: 'Do the notes reach the frets on screen exactly when you hear them?',
   }[t.view];
   $('tuneHelp').textContent = live ? 'Blue (F): notes sooner. Orange (G): notes later. Plus (Esc): done.' : 'Plus (Esc): cancel.';
   $('tuneBar').hidden = live; $('tuneBar').value = t.progress;
@@ -420,7 +460,7 @@ async function resume() {
   game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
 }
 function restart() { const g = game; endRecording(false); g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
-function quit() { endRecording(false); game.player.stop(); const { pick } = game; game = null; ctx.resume(); songMenu('', pick); }
+function quit() { endRecording(false); game.player.stop(); const { pick } = game; game = null; ctx.resume(); if (stage !== chosen) newStage(); songMenu('', pick); }
 
 function endRecording(finished) {
   const e = game.engine;
@@ -450,9 +490,21 @@ function drawScores(list, place) {
   $('stats').append(group);
 }
 
-function drawStats(e) {
+// "You lead" has its own.
+const LEAD_STATS = [
+  ['In time', [['perfect', 'Perfect', 'within 20 ms'], ['slightlyEarly', 'Slightly early'], ['slightlyLate', 'Slightly late'], ['withoutStrum', 'Not scored', 'fretted ahead, or first']]],
+  ['Out of time', [['tooEarly', 'Too early'], ['farEarly', 'Far too early', 'over 250 ms'], ['tooLate', 'Too late'], ['farLate', 'Far too late', 'over 250 ms']]],
+];
+function leadResults(e) {
+  drawStats(e, LEAD_STATS);
+  show('results', `${Math.floor((e.accuracy ?? 0) * 100)}% score`, [{ label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
+    `You were typically ${Math.round((e.typicalError ?? 0) * 1000)} ms off. The music waited ${e.waited.toFixed(1)} s for you, and you jumped ${e.skipped.toFixed(1)} s ahead. Longest run in time: ${e.best}.`
+    + (e.wrong ? ` Wrong notes, which count half: ${e.wrong} of ${e.notes.length}.` : '') + ' Results of this mode are not saved yet.');
+}
+
+function drawStats(e, stats = STATS) {
   const counts = e.breakdown, make = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
-  $('stats').replaceChildren(...STATS.map(([title, rows]) => {
+  $('stats').replaceChildren(...stats.map(([title, rows]) => {
     const total = rows.reduce((n, [key]) => n + counts[key], 0), group = make('section', '');
     const heading = make('h2', title); heading.append(make('b', total));
     group.append(heading, ...rows.map(([key, label, hint]) => {
@@ -470,6 +522,7 @@ function results() {
   const e = game.engine;
   endRecording(true);
   game.player.stop();
+  if (game.lead) return leadResults(e);
   const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000), share = e.timingShares;
   const song = [game.pick.name, game.diff, e.notes.length];
   const place = scores.add(...song, { score: Math.floor(e.score), percent: pct, streak: e.best, date: Date.now() });
@@ -507,6 +560,15 @@ position => {
   game.engine.setWhammy(position, now());
   telemetry.add('whammy', now(), { position });
 }, offerSetUp);
+
+// Enter strums during a song, but in menus it selects the highlighted row. This runs before Input sees the key.
+addEventListener('keydown', e => {
+  if (e.code !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (screen === 'playing' || screen === 'tuning' || !rows.length || input.waiting?.keys) return;
+  if (/^(BUTTON|A|INPUT)$/.test(e.target.tagName) && !e.target.classList.contains('row')) return; // those handle it themselves
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!e.repeat && performance.now() >= quietUntil) rows[cursor].go?.();
+}, true);
 
 let fromFolder = [], folderName = '', saved = [];
 function listSongs() {
@@ -573,7 +635,10 @@ setInterval(() => {
   const t = now();
   game.engine.update(t);
   game.player.bend(game.engine.sustains.length ? game.engine.whammy : 0);
-  if (t > game.end) results();
+  if (game.lead && !game.engine.done) {
+    // Silence takes as long as any sound to be heard, so ask for it that much sooner.
+    if (t > game.engine.notes[game.engine.next].time + Math.max(0, FLOW - game.player.delay)) game.player.hush(true);
+  } else if (t > game.end) results();
 }, 4);
 
 // Replacing text makes the browser repaint, even when it's the same text.
@@ -603,7 +668,13 @@ function frame(ms) {
   const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
   view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, input.buttons & 31, dt);
   if (moving) telemetry.frame(ms, performance.now() - began, now(), state);
-  if (e) {
+  if (game?.lead) {
+    const late = e.waiting(now()) && e.next > 0 ? now() - e.notes[e.next].time : e.last;   // counts up while waiting
+    setText('score', e.accuracy === null ? '–' : Math.floor(e.accuracy * 100) + '%');
+    setText('mult', late === null ? '–' : `${late <= -0.005 ? '−' : late >= 0.005 ? '+' : ''}${Math.abs(late).toFixed(2)} s`);
+    setText('streak', e.waited.toFixed(1) + ' s');
+    if (screen === 'playing') drawTiming(e);
+  } else if (e) {
     setText('score', Math.floor(e.score).toLocaleString());
     setText('streak', String(e.streak));
     setText('mult', e.multiplier + '×');

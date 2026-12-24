@@ -56,6 +56,8 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | File | Job |
 |---|---|
 | `src/engine.js` | Game rules: hits, misses, hammer-ons, sustains, score |
+| `src/lead.js` | The rules of "You lead", where the song waits for the player |
+| `src/notation.js`, `sheet.js` | Writes a chart as sheet music, and draws it for "You lead" |
 | `src/chart.js` | Reads `.chart`, `.mid` and `song.ini` |
 | `src/sng.js` | Unpacks `.sng` files |
 | `src/saved.js` | Remembers added `.sng` files in the browser |
@@ -65,7 +67,12 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/audio.js` | Plays the audio and provides the game clock |
 | `src/input.js` | Guitar and keyboard |
 | `src/mapping.js` | Which button and key does what |
-| `src/render.js` | Draws the highway with Three.js |
+| `src/views.js` | Lists the views to choose from under Settings > View |
+| `src/render.js` | Draws the classic highway with Three.js; the other views extend it |
+| `src/blocks.js`, `pile.js` | The falling blocks view, and its pile of missed notes |
+| `src/road.js` | The rolling road view: plans a road from the song and bends the picture along it |
+| `src/orbit.js` | The orbit view: wraps the highway around a spinning record |
+| `src/constellation.js`, `phrases.js` | The constellation view, and how songs are split into phrases for it |
 | `src/demo.js` | The built-in song |
 | `src/listen.js` | Finds the strum and whammy bars of unfamiliar controllers |
 | `src/tune.js` | The timing test, which matches picture, sound and strums |

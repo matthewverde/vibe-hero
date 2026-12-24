@@ -11,7 +11,7 @@
 </style>
 <canvas id="stage"></canvas><p id="text">Loading…</p>
 <script type="module">
-  import { Renderer } from '../src/render.js';
+  import { findView } from '../src/views.js';
   import { replay } from './replay.js';
 
   const args = new URLSearchParams(location.search), at = Number(args.get('at')), text = document.getElementById('text');
@@ -22,8 +22,9 @@
     const e = replay(recording, { until: at, on: {
       hit: (n, t) => { if (at - t < 0.15) flash |= n.mask; },
     } });
-    const view = new Renderer(document.getElementById('stage'), true);
     const beats = recording.info.beats.map(([time, measure]) => ({ time, measure: !!measure }));
+    const view = new (findView(recording.info.view).View)(document.getElementById('stage'), true);
+    view.load({ meta: { name: recording.info.song }, beats, notes: e.notes, sections: (recording.info.sections ?? []).map(([time, name]) => ({ time, name })) });
     if (flash) view.flash(flash);
     const draw = () => { view.draw(at, e, beats, e.frets, 0); requestAnimationFrame(draw); };
     draw();

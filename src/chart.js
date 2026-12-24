@@ -1,6 +1,7 @@
 // Reads Clone Hero charts (.chart and .mid) into one common song format:
-//   { meta, audioShift, end, beats: [{time, measure}], sections: [{time, name}], tracks: { Expert: [note] } }
-//   note = { time, len, mask, kind }   times in seconds; mask bits 0-4 = green..orange,
+//   { meta, audioShift, end, beats: [{time, measure}], sections: [{time, name}], tracks: { Expert: [note] },
+//     signatures: [{pos, num, den}], tempos: [{pos, bpm}] }
+//   note = { time, len, mask, kind, pos, hold }   times in seconds; pos and hold (its length) in quarter notes; mask bits 0-4 = green..orange,
 //   mask 0 = open note; kind = 'strum' | 'hopo' | 'tap'
 // Audio position for chart time t is t + audioShift.
 export const DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Expert'];
@@ -199,7 +200,7 @@ function build({ resolution, tempos, sigs, tracks, ini, info, marks, hopoTicks, 
       endTick = Math.max(endTick, c.tick + c.len);
       const start = seconds(c.tick);
       return { time: start, len: c.len ? seconds(c.tick + c.len) - start : 0, mask: c.mask,
-               kind: c.tap ? 'tap' : hopo ? 'hopo' : 'strum' };
+               kind: c.tap ? 'tap' : hopo ? 'hopo' : 'strum', pos: c.tick / resolution, hold: c.len / resolution };
     });
   }
   if (!Object.keys(out).length) throw new Error('No five-fret guitar notes in this chart');
@@ -219,6 +220,7 @@ function build({ resolution, tempos, sigs, tracks, ini, info, marks, hopoTicks, 
     meta: { name: ini.name || info.name || 'Unknown song', artist: ini.artist || info.artist || '' },
     audioShift: delay ? -delay / 1000 : offset,
     end: seconds(endTick), beats, tracks: out,
+    signatures: sigs.map(s => ({ pos: s.tick / resolution, num: s.num, den: s.den })), tempos: tempos.map(t => ({ pos: t.tick / resolution, bpm: t.bpm })),
     sections: marks.map(m => ({ time: seconds(m.tick), name: sectionName(m.text) })).filter(s => s.name).sort((a, b) => a.time - b.time),
     streams: { song: info.musicstream, guitar: info.guitarstream, rhythm: info.rhythmstream, bass: info.bassstream },
   };

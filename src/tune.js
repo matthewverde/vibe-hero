@@ -1,7 +1,9 @@
 // Timing test: a looping green, red, yellow song, and the maths for measuring delays.
 // Times of strums are given in ms relative to the nearest note on the audio clock.
 export const BEAT = 0.6;               // seconds; three beats per loop
-const SKIP = 4, NEED = 16;             // strums ignored while settling in, then measured
+const SKIP = 4;                        // strums ignored while settling in
+const LEAST = 10, MOST = 32;           // strums measured per step
+const SURE = 4, USABLE = 8;            // ms: stop early when this certain; give up if worse than this
 
 export const tuneNotes = Array.from({ length: 1500 }, (_, i) => ({ time: i * BEAT, mask: 1 << i % 3, kind: 'strum', len: 0 }));
 export const tuneBeats = tuneNotes.map((n, i) => ({ time: n.time, measure: i % 3 === 0 }));
@@ -27,36 +29,45 @@ export async function tuneLoop(rate) {
   return c.startRendering();
 }
 
+// Roughly how far the median could be from the true value, in ms (standard error).
+export const uncertainty = list => 1.25 * 1.48 * spread(list) / Math.sqrt(list.length);
+
 export class Tuner {
   // look: ms the picture is held back. offset: ms the strum timing is held back.
-  constructor(look, offset) {
+  constructor(look, offset, view = 'sound') {
     this.look = look; this.offset = offset;
-    this.view = 'both';                // both | sound | picture
-    this.strums = [];                  // recent strums in the live view
+    this.view = view;                  // sound, then picture, then done; or live
+    this.strums = []; this.progress = 0;
     this.result = null;
   }
 
-  measure() { this.view = 'sound'; this.taken = []; this.result = null; }
-  get progress() { return Math.max(0, this.taken.length - SKIP) / NEED; }
   nudge(ms) { this.look = Math.max(-300, Math.min(300, this.look + ms)); }
 
+  // Returns the strum's error in ms, or null once measuring is finished.
   strum(audioTime) {
+    if (this.view === 'done') return null;
     const error = (audioTime - Math.max(0, Math.round(audioTime / BEAT)) * BEAT) * 1000;
-    if (this.view === 'both') { this.strums = [...this.strums.slice(-15), error]; return error; }
-    this.taken.push(error);
-    if (this.taken.length < SKIP + NEED) return error;
-    const used = this.taken.slice(SKIP), part = { ms: median(used), spread: spread(used) };
-    this.taken = [];
-    if (this.view === 'sound') { this.sound = part; this.view = 'picture'; return error; }
-    // If strums to the picture come later than strums to the sound, the picture is late.
-    const gap = part.ms - this.sound.ms;
-    this.result = { sound: this.sound, picture: part, gap, before: { look: this.look, offset: this.offset },
-                    steady: this.sound.spread <= 25 && part.spread <= 25 };
+    this.strums.push(error);
+    if (this.view === 'live') { this.strums = this.strums.slice(-16); return error; }
+
+    const used = this.strums.slice(SKIP), n = used.length;
+    if (!n) return error;
+    const unsure = uncertainty(used);
+    this.progress = Math.max(this.progress, Math.min(n / LEAST, Math.max((SURE / unsure) ** 2, n / MOST)));
+    if (n < MOST && (n < LEAST || unsure > SURE)) return error;
+
+    const part = { ms: median(used), spread: spread(used), unsure, strums: n };
+    this.strums = []; this.progress = 0;
+    if (this.view === 'sound' && unsure <= USABLE) { this.sound = part; this.view = 'picture'; return error; }
+    this.view = 'done';
+    this.result = { steady: unsure <= USABLE, sound: this.sound ?? part, picture: this.sound ? part : null };
     if (this.result.steady) {
-      this.look = 0; this.nudge(Math.round(this.result.before.look - gap));
+      // If strums to the picture come later than strums to the sound, the picture is late.
+      this.result.gap = part.ms - this.sound.ms;
+      const before = this.look;
+      this.look = 0; this.nudge(Math.round(before - this.result.gap));
       this.offset = Math.round(this.sound.ms);
     }
-    this.strums = []; this.view = 'both';
     return error;
   }
 }

@@ -16,8 +16,8 @@ const view = new Renderer($('stage'), smooth);
 const telemetry = new Telemetry();
 let songs = [demoSong];
 let game = null;      // { engine, player, song, pick, diff }
-let screen = 'songs'; // songs | difficulty | loading | playing | paused | results | tuning
-let rows = [], cursor = 0;
+let screen = 'songs'; // songs | difficulty | loading | playing | paused | results | tuning | asking
+let rows = [], cursor = 0, quietUntil = 0;
 
 // Milliseconds that make up for delays in the player's setup. `offset` holds back the
 // timing of strums, `look` holds back the picture. Both are relative to the sound.
@@ -60,7 +60,7 @@ function mark() {
 function songMenu(note = '') {
   show('songs', 'Pick a song', [
     ...songs.map(s => ({ label: s.name, detail: s.artist, go: () => choose(s) })),
-    { label: 'Tune timing', detail: 'Match the picture to the sound', go: tune },
+    { label: 'Tune timing', detail: 'Match the picture to the sound', go: () => tune() },
   ], note);
 }
 
@@ -122,53 +122,87 @@ async function soundOn() {
   });
 }
 
-async function tune() {
+// Measures the player's timing, then asks before saving. view 'live' is for adjusting by eye.
+async function tune(step = 'sound', from = { look, offset }) {
   show('loading', 'Loading…', []);
   await soundOn();
   const player = new Player({ song: await tuneLoop(ctx.sampleRate) }, 0, 2, true);
   const engine = new Engine(tuneNotes, { hit: n => view.flash(n.mask) });
-  game = { player, engine, song: { beats: tuneBeats }, end: Infinity, tuner: new Tuner(look, offset) };
+  game = { player, engine, song: { beats: tuneBeats }, end: Infinity, tuner: new Tuner(from.look, from.offset, step), saved: { look, offset } };
+  look = from.look; offset = from.offset;             // tried out here, saved only if applied
   show('tuning', '', []);
   telemetry.start({ song: 'Timing test', difficulty: '', offsetMs: offset, lookMs: look, display: view.info, notes: [] });
   drawTuner();
 }
 
 function tuneButton(button) {
-  const t = game.tuner, both = t.view === 'both';
+  const t = game.tuner;
   if (button === 5 || button === 6) {
     const audio = game.player.now(), was = t.view;
     if (audio < -0.3) return;
     const error = t.strum(audio);
     game.engine.strum(now());
-    telemetry.add('tune', now(), { view: was, error, look, offset });
-    if (t.result && was === 'picture' && t.view === 'both') telemetry.add('tuned', now(), { result: t.result, look: t.look, offset: t.offset });
+    telemetry.add('tune', now(), { view: was === 'live' ? 'both' : was, error, look, offset });
+    if (t.view === 'done') {
+      telemetry.add('tuned', now(), { result: t.result, look: t.look, offset: t.offset });
+      return askTiming();
+    }
   }
-  if (button === 3 && both) t.nudge(-5);
-  if (button === 4 && both) t.nudge(5);
-  if (button === 7) both ? t.measure() : (t.view = 'both');
-  if (button === 8) { telemetry.flush(now(), state()); telemetry.on = false; return quit(); }
-  setTiming(t.offset, t.look);
+  if (t.view === 'live') {
+    if (button === 3) t.nudge(-5);
+    if (button === 4) t.nudge(5);
+    if (button === 8) return askTiming();
+    look = t.look;
+  } else if (button === 8) return leaveTuning('Timing not changed.');
   game.player.volume(t.view !== 'picture');
   drawTuner();
 }
 
+// Stops the test and puts the saved timing back, unless new timing is given.
+function leaveTuning(note, timing = game.saved) {
+  if (game.player.nodes.length) stopTuning();
+  setTiming(timing.offset, timing.look);
+  game = null;
+  songMenu(note);
+}
+function stopTuning() {
+  telemetry.flush(now(), state()); telemetry.on = false;
+  game.player.stop();
+}
+
+function askTiming() {
+  const { tuner: t, saved } = game, r = t.result, found = { look: t.look, offset: t.offset };
+  stopTuning();
+  const again = go => () => { look = saved.look; offset = saved.offset; go(); };
+  const cancel = { label: 'Keep my old timing', go: () => leaveTuning('Timing not changed.') };
+  if (r && !r.steady)
+    show('asking', "Couldn't measure your timing", [{ label: 'Try again', go: again(() => tune()) }, cancel],
+      'Your strums were too uneven to be sure, so nothing has changed.');
+  else
+    show('asking', 'Apply this timing?', [
+      { label: 'Apply', go: () => leaveTuning('New timing saved.', found) },
+      { label: 'Try it out first', detail: 'Adjust by eye', go: again(() => tune('live', found)) },
+      { label: 'Measure again', go: again(() => tune()) }, cancel],
+      (!r ? '' : Math.abs(r.gap) < 8 ? 'Your picture and sound already match. '
+        : `The picture is ${Math.round(Math.abs(r.gap))} ms ${r.gap > 0 ? 'behind' : 'ahead of'} the sound. `)
+      + `Picture: ${signed(saved.look)} → ${signed(found.look)}. Strums: ${signed(saved.offset)} → ${signed(found.offset)}.`);
+  quietUntil = performance.now() + 1200;              // the player is probably still strumming
+}
+
 const signed = ms => (ms > 0 ? '+' : ms < 0 ? '−' : '') + Math.abs(Math.round(ms)) + ' ms';
 function drawTuner() {
-  const t = game.tuner, both = t.view === 'both', r = t.result;
-  $('tuneTitle').textContent = { both: 'Tune timing', sound: 'Step 1 of 2: strum to the sound', picture: 'Step 2 of 2: strum to the picture' }[t.view];
+  const t = game.tuner, live = t.view === 'live';
+  $('tuneTitle').textContent = { live: 'Adjust by eye', sound: 'Step 1 of 2: strum to the sound', picture: 'Step 2 of 2: strum to the picture' }[t.view];
   $('tuneText').textContent = {
-    sound: 'The picture is hidden. Strum with each beat you hear. You don\'t need the frets.',
-    picture: 'The sound is off. Strum as each note crosses its ring. You don\'t need the frets.',
-    both: !r ? 'Do the notes cross the rings exactly when you hear them? Move them with blue and orange, or press minus to measure it.'
-      : !r.steady ? 'Your strums were too uneven to measure, so nothing was changed. Press minus to try again.'
-      : Math.abs(r.gap) < 8 ? `The picture and sound already matched (${signed(r.gap)} apart). Strum timing is set to ${signed(t.offset)}.`
-      : `The picture was ${Math.round(Math.abs(r.gap))} ms ${r.gap > 0 ? 'behind' : 'ahead of'} the sound. That's fixed now. Press minus to check it again.`,
+    sound: "The picture is hidden. Strum with each beat you hear. You don't need the frets. It moves on by itself.",
+    picture: "The sound is off. Strum as each note crosses its ring. You don't need the frets. It stops by itself.",
+    live: 'Do the notes cross the rings exactly when you hear them?',
   }[t.view];
-  $('tuneHelp').textContent = both ? 'Blue (F): notes sooner. Orange (G): notes later. Minus: measure. Plus (Esc): done.' : 'Minus: cancel. Plus (Esc): done.';
-  $('tuneBar').hidden = both; $('tuneBar').value = both ? 0 : t.progress;
-  $('tuneLive').hidden = !both;
+  $('tuneHelp').textContent = live ? 'Blue (F): notes sooner. Orange (G): notes later. Plus (Esc): done.' : 'Plus (Esc): cancel.';
+  $('tuneBar').hidden = live; $('tuneBar').value = t.progress;
+  $('tuneLive').hidden = !live;
   $('tuneLook').textContent = signed(t.look);
-  const errors = t.strums.map(x => x - t.offset);
+  const errors = live ? t.strums.map(x => x - t.offset) : [];
   $('tuneStrum').textContent = errors.length < 4 ? 'strum along to see' : `${signed(median(errors))} (give or take ${Math.round(spread(errors))})`;
   $('tuneDots').replaceChildren(...errors.map((x, i) => {
     const d = document.createElement('i');
@@ -209,7 +243,7 @@ const input = new Input(button => {
     if (button === 8) pause();
     return;
   }
-  if (!rows.length) return;
+  if (!rows.length || performance.now() < quietUntil) return;
   if (button === 5) { cursor = (cursor + rows.length - 1) % rows.length; mark(); }
   if (button === 6) { cursor = (cursor + 1) % rows.length; mark(); }
   if (button === 0) rows[cursor].go();
@@ -267,7 +301,7 @@ $('smooth').onchange = e => { localStorage.setItem('smooth', e.target.checked ? 
 setTiming(offset, look);
 for (const id of ['offset', 'look']) $(id).onchange = () => setTiming(Number($('offset').value) || 0, Number($('look').value) || 0);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) screen === 'tuning' ? tuneButton(8) : pause();
+  if (document.hidden) screen === 'tuning' ? leaveTuning('Timing not changed.') : pause();
 });
 
 // Input and rules run faster than the screen redraws, for tighter timing.

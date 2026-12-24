@@ -1,35 +1,46 @@
-// Finds Clone Hero songs in a folder the player picks. Nothing is uploaded.
+// Finds Clone Hero songs in the files the player picks. Nothing is uploaded.
 import { decodeText, parseIni, parseChart, parseMidi } from './chart.js';
+import { openSng } from './sng.js';
 import { ctx } from './audio.js';
 
 const STEMS = /^(song|guitar|rhythm|bass|keys|drums(_[1-4])?|vocals(_[12])?|crowd)\.(ogg|opus|mp3|wav|flac|m4a)$/;
 
 export async function findSongs(files) {
-  const dirs = new Map();
-  let packed = 0;
+  const dirs = new Map(), songs = [];
+  let unreadable = 0;
   for (const f of files) {
     const path = f.webkitRelativePath || f.name, cut = path.lastIndexOf('/');
-    if (/\.sng$/i.test(path)) packed++;
+    if (/\.sng$/i.test(path)) {
+      try {
+        const sng = await openSng(f);
+        const song = makeSong(sng.files, sng.ini, f.name.replace(/\.sng$/i, ''));
+        song ? songs.push(song) : unreadable++;
+      } catch { unreadable++; }
+      continue;
+    }
     const dir = path.slice(0, Math.max(cut, 0));
     if (!dirs.has(dir)) dirs.set(dir, new Map());
     dirs.get(dir).set(f.name.toLowerCase(), f);
   }
-  const songs = [];
   for (const [dir, f] of dirs) {
-    const chart = f.get('notes.mid') ?? f.get('notes.chart');
-    if (!chart) continue;
     const ini = f.has('song.ini') ? parseIni(decodeText(await f.get('song.ini').arrayBuffer())) : {};
-    songs.push({
-      name: ini.name || dir.split('/').pop() || 'Unknown song', artist: ini.artist || '',
-      async loadChart() {
-        const data = await chart.arrayBuffer();
-        return chart.name.toLowerCase().endsWith('.mid') ? parseMidi(data, ini) : parseChart(decodeText(data), ini);
-      },
-      loadStems: song => loadStems(f, song.streams),
-    });
+    const song = makeSong(f, ini, dir.split('/').pop());
+    if (song) songs.push(song);
   }
-  songs.sort((a, b) => a.name.localeCompare(b.name));
-  return { songs, packed };
+  return { songs, unreadable };
+}
+
+function makeSong(files, ini, fallbackName) {
+  const chart = files.get('notes.mid') ?? files.get('notes.chart');
+  if (!chart) return null;
+  return {
+    name: ini.name || fallbackName || 'Unknown song', artist: ini.artist || '',
+    async loadChart() {
+      const data = await chart.arrayBuffer();
+      return chart.name.toLowerCase().endsWith('.mid') ? parseMidi(data, ini) : parseChart(decodeText(data), ini);
+    },
+    loadStems: song => loadStems(files, song.streams),
+  };
 }
 
 async function loadStems(files, streams) {

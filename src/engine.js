@@ -62,16 +62,23 @@ export class Engine {
     if (dt || this.time === -Infinity) this.time = t;
   }
 
+  // Frets still holding an earlier long note don't count against a new note.
+  #fits(mask) {
+    let holding = 0;
+    for (const s of this.sustains) holding |= s.mask;
+    return matches(this.frets, mask) || (holding !== 0 && matches(this.frets & ~(holding & ~mask), mask));
+  }
+
   #tryLegato(n, t) {
     if (n.kind === 'strum' || (n.kind === 'hopo' && this.streak === 0)) return;
-    if (!matches(this.frets, n.mask)) return;
+    if (!this.#fits(n.mask)) return;
     this.#hit(n);
     this.freeStrumUntil = t + WINDOW;
   }
 
   #tryHit(t) {
     for (let i = this.next; i < this.notes.length && this.notes[i].time <= t + WINDOW; i++) {
-      if (!matches(this.frets, this.notes[i].mask)) continue;
+      if (!this.#fits(this.notes[i].mask)) continue;
       while (this.next < i) this.#miss(this.notes[this.next]);
       this.#hit(this.notes[i]);
       return true;

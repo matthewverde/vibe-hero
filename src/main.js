@@ -3,6 +3,7 @@ import { Input } from './input.js';
 import { Player, ctx } from './audio.js';
 import { Renderer } from './render.js';
 import { findSongs } from './library.js';
+import { loadSaved, saveSong, clearSaved } from './saved.js';
 import { DIFFICULTIES } from './chart.js';
 import { demoSong } from './demo.js';
 
@@ -129,13 +130,41 @@ const input = new Input(button => {
   if (button === 8 && screen === 'paused') resume();
 }, frets => { if (screen === 'playing') game.engine.setFrets(frets, now()); });
 
+let fromFolder = [], saved = [];
+function refresh(note) {
+  songs = [...saved, ...fromFolder].sort((a, b) => a.name.localeCompare(b.name));
+  songs.push(demoSong);
+  $('forget').hidden = !saved.length;
+  if (screen === 'songs') songMenu(note);
+}
+const added = ({ songs: found, unreadable }) =>
+  (found.length ? `Added ${found.length} song${found.length === 1 ? '' : 's'}.` : 'No Clone Hero songs found there.')
+  + (unreadable ? ` Couldn't read ${unreadable} .sng file${unreadable === 1 ? '' : 's'}.` : '');
+
 $('folder').onchange = async e => {
-  const { songs: found, packed } = await findSongs(e.target.files);
+  const result = await findSongs(e.target.files);
   e.target.value = '';
-  songs = [...found, demoSong];
-  let note = found.length ? `Found ${found.length} song${found.length === 1 ? '' : 's'}.` : 'No Clone Hero songs found in that folder.';
-  if (packed) note += ` Skipped ${packed} .sng file${packed === 1 ? '' : 's'}: only song folders work so far.`;
-  songMenu(note);
+  fromFolder = result.songs;
+  refresh(added(result));
+};
+$('sng').onchange = async e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  const result = await findSongs(files);
+  let note = added(result);
+  try {
+    for (const f of files) if ((await findSongs([f])).songs.length) await saveSong(f);
+    saved = (await findSongs(await loadSaved())).songs;
+  } catch {
+    saved = [...saved, ...result.songs];
+    note += " Your browser couldn't save them, so you'll need to add them again next time.";
+  }
+  refresh(note);
+};
+$('forget').onclick = async () => {
+  try { await clearSaved(); } catch { return refresh("Couldn't remove the saved songs."); }
+  saved = [];
+  refresh('Removed the saved songs from this browser. Your original files are untouched.');
 };
 $('offset').value = offset;
 $('offset').oninput = e => { offset = Number(e.target.value) || 0; localStorage.setItem('offset', offset); };
@@ -166,3 +195,4 @@ function frame(ms) {
 globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now() };
 songMenu();
 requestAnimationFrame(frame);
+loadSaved().then(findSongs).then(r => { saved = r.songs; if (saved.length) refresh(''); }).catch(() => {});

@@ -63,3 +63,16 @@ test('multiplier rises every 10 notes to 4x', () => {
   for (let i = 1; i <= 40; i++) e.strum(i);
   assert.equal(e.streak, 40); assert.equal(e.multiplier, 4);
 });
+
+test('notes and chords can be played while an earlier note is held', () => {
+  const e = new Engine([N(1, 8, 'strum', 3), N(2, 1), N(3, 0b00101)]);
+  e.setFrets(8, 0.9); e.strum(1);
+  e.setFrets(0b01001, 1.9); e.strum(2);           // blue held, green below it
+  e.setFrets(0b01101, 2.9); e.strum(3);           // blue held, green+yellow chord
+  assert.equal(e.hits, 3); assert.equal(e.overstrums, 0);
+  assert.ok(e.notes[0].sustaining);
+  const wrong = new Engine([N(1, 1), N(2, 1)]);
+  wrong.setFrets(1, 0.9); wrong.strum(1);
+  wrong.setFrets(0b01001, 1.9); wrong.strum(2); wrong.update(2.2);  // nothing held: still wrong
+  assert.equal(wrong.hits, 1);
+});

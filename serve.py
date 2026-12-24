@@ -18,9 +18,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 64  # the default of 5 refuses some files when a page loads
+
+
 if __name__ == "__main__":
     root = str(pathlib.Path(__file__).resolve().parent)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8123), functools.partial(Handler, directory=root))
+    server = Server(("127.0.0.1", 8123), functools.partial(Handler, directory=root))
     print("Game running at http://127.0.0.1:8123 - press Ctrl+C to stop", flush=True)
     if "--no-open" not in sys.argv:
         webbrowser.open("http://127.0.0.1:8123")

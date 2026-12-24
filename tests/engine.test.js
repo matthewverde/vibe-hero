@@ -76,3 +76,10 @@ test('notes and chords can be played while an earlier note is held', () => {
   wrong.setFrets(0b01001, 1.9); wrong.strum(2); wrong.update(2.2);  // nothing held: still wrong
   assert.equal(wrong.hits, 1);
 });
+
+test('fretting a hammer-on early leaves its whole window free to strum', () => {
+  const e = new Engine([N(1, 1), N(1.5, 2, 'hopo')]);
+  e.setFrets(1, 0.9); e.strum(1);
+  e.setFrets(2, 1.44); e.strum(1.55); e.update(1.8);
+  assert.equal(e.hits, 2); assert.equal(e.overstrums, 0);
+});

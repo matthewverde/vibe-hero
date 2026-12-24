@@ -115,7 +115,11 @@ async function pause() {
     { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, { label: 'Quit song', go: quit }]);
   await ctx.suspend();
 }
-async function resume() { await ctx.resume(); show('playing', '', []); }
+async function resume() {
+  await ctx.resume();
+  show('playing', '', []);
+  game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
+}
 function restart() { const g = game; g.player.stop(); play(g.pick, g.song, g.diff, g.stems); }
 function quit() { game.player.stop(); game = null; ctx.resume(); songMenu(); }
 

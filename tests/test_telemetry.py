@@ -41,7 +41,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.reason([(1900, G), (2400, 0)]), "no strum near the note")
         good = [(1900, G), (2005, G | DOWN), (2010, G)]
         self.assertEqual(self.reason(good, [(1905, G)]), "pressed on the guitar, but the game never saw it")
-        self.assertEqual(self.reason(good), "looked correct, but the game rejected it")
+        self.assertIn("neighbouring note", self.reason(good))
 
     def test_compare_finds_lost_press_and_lag(self):
         r = record([[2.0, G, "strum", 0]], [(1000, G), (1100, 0), (3000, R), (3002, 0), (4000, G), (4100, 0)],

@@ -200,8 +200,15 @@ class Recorder:
         out["strums"] = [{"offsetMs": round(o), "held": fret_names(h)} for o, h, _ in strums]
         good = [s for s in strums if abs(s[0]) <= WINDOW and fits(s[1], mask)]
         if good:
-            seen = any(e["now"] & ~e["was"] & STRUM and abs(e["at"] - good[0][2]) < MATCH for e in run.of("input"))
-            out["reason"] = "looked correct, but the game rejected it" if seen else "pressed on the guitar, but the game never saw it"
+            seen = [(e["song"] - t) * 1000 for e in run.of("input") if e["now"] & ~e["was"] & STRUM and abs(e["at"] - good[0][2]) < 30]
+            if not seen:
+                out["reason"] = "pressed on the guitar, but the game never saw it"
+            elif min(map(abs, seen)) > WINDOW:       # the two clocks differ by a few ms
+                out["reason"] = "right frets, strummed too early" if seen[0] < 0 else "right frets, strummed too late"
+            else:
+                out["reason"] = "the strum counted for a neighbouring note, or came after this one was already lost"
+        elif not strums and kind == "hopo" and any(abs((run.song_time(at) - t) * 1000) <= WINDOW and fits(now & FRETS, mask) for at, now in log):
+            out["reason"] = "right fret, but a hammer-on needs a strum after the streak breaks"
         elif not strums:
             out["reason"] = "no strum near the note"
         elif any(fits(h, mask) for _, h, _ in strums):

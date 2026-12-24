@@ -73,7 +73,7 @@ export class Engine {
     if (n.kind === 'strum' || (n.kind === 'hopo' && this.streak === 0)) return;
     if (!this.#fits(n.mask)) return;
     this.#hit(n, t, 'legato');
-    this.freeStrumUntil = t + WINDOW;
+    this.freeStrumUntil = Math.max(t, n.time) + WINDOW; // the note's whole window, even if fretted early
   }
 
   #tryHit(t) {

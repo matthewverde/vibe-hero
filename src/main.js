@@ -321,22 +321,36 @@ setInterval(() => {
   if (t > game.end) results();
 }, 4);
 
-let last = performance.now();
+// Replacing text makes the browser repaint, even when it's the same text.
+const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+
+// Drawing is capped to save power and heat. Input and rules run on their own timer.
+const FRAME = 1000 / 60;
+let last = performance.now(), due = 0, scene = '', settled = 0;
 function frame(ms) {
+  requestAnimationFrame(frame);
+  if (ms < due - 2) return;                           // screens refresh a little unevenly
+  due = Math.max(due + FRAME, ms + FRAME / 2);        // keep an even beat, but don't rush to catch up
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms;
+  setText('pad', input.connected ? 'Guitar connected' : 'Press a button on the guitar to connect it');
+
+  // In menus and while paused nothing moves, so only draw for a moment after a change.
+  const moving = screen === 'playing' || screen === 'tuning';
+  const looks = [screen, input.buttons & 31, innerWidth, innerHeight, devicePixelRatio].join();
+  if (looks !== scene) { scene = looks; settled = ms + 500; }
+  if (!moving && ms > settled) return;
+
   const e = game?.engine;
   const began = performance.now();
   // Draw for the moment this frame was due, not when the code got to run: steadier movement.
   const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
   view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, input.buttons & 31, dt);
-  if (screen === 'playing' || screen === 'tuning') telemetry.frame(ms, performance.now() - began, now(), state);
+  if (moving) telemetry.frame(ms, performance.now() - began, now(), state);
   if (e) {
-    $('score').textContent = Math.floor(e.score).toLocaleString();
-    $('streak').textContent = e.streak;
-    $('mult').textContent = e.multiplier + '×';
+    setText('score', Math.floor(e.score).toLocaleString());
+    setText('streak', String(e.streak));
+    setText('mult', e.multiplier + '×');
   }
-  $('pad').textContent = input.connected ? 'Guitar connected' : 'Press a button on the guitar to connect it';
-  requestAnimationFrame(frame);
 }
 globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };
 songMenu();

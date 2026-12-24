@@ -44,13 +44,17 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   jumping further felt awkward. There's no failing except in a Live Show. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
   or count down to a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
 - Live Show (`src/crowd.js`) is picked under Modifiers; without it, play is casual and can't be failed. The crowd follows the last 25 notes or so:
-  80% right keeps it quiet, on purpose, and under 45% ends the song. Notes score the same, so high scores are shared, but only finished songs count.
-  Its sounds are made in code (`src/roar.js`), so there's nothing to license or download.
+  70% right keeps it quiet, on purpose. A lone miss hardly matters, but misses close together count more and more, until they end the song
+  (about 17 in a row). Hammer-ons lost only because of the miss before them don't add up. Shouts are rare: more often was distracting. Notes score the same, so high scores are shared, but only finished songs count.
+  Its sounds (`sounds/`) are real recordings that are free to use, plus generated shouts over them. A crowd made in code sounded like cars.
+  Only add sounds with a licence that allows it, and credit them in `sounds/README.md`.
 - Touchscreens (`src/touch.js`): a tap is a fret and a strum in one, judged by `tap` and `lift` in the engines. Fingers of a chord may land
-  up to 80 ms apart, a finger still lifting from the last note is ignored, and lifting plays nothing. The pads show when the last
+  up to 80 ms apart, a finger still lifting from the last note is ignored, and lifting plays nothing. Sliding to another
+  fret (`slide`) plays hammer-ons and pull-offs, but never strums. The pads show when the last
   thing used was a finger, and the picture shrinks to fit above them (use `size` in views, not the window's). Upright, lanes line up with the pads.
 - Modifiers (`src/modifiers.js`) change the notes and pass rules to the engine, in both modes. They last for the session
   (sessionStorage), and their high scores are separate (`Expert + No strumming`), as an easier run shouldn't beat a normal one.
+  A yellow label shows them during songs: the player once forgot one was on and thought chords were broken.
   With "No strumming", views draw no hammer-on lines (`plain`): every note would have one, and repeated notes would look held.
 - Hammer-on lines between notes are thin and coloured. Brighter or thicker ones were distracting, or
   looked like held notes.

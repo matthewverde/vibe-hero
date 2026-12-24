@@ -3,17 +3,19 @@ import assert from 'node:assert/strict';
 import { Engine } from '../src/engine.js';
 import { LeadEngine } from '../src/lead.js';
 import { Modifiers } from '../src/modifiers.js';
+import { laneAt } from '../src/touch.js';
 import { replay } from '../tools/replay.js';
 
 const N = (time, mask, kind = 'strum', len = 0) => ({ time, mask, kind, len });
-// steps: [time, frets held after it]. Presses and lifts are worked out, as the screen reports them.
+// steps: [time, frets held after it, the fret a finger slid to if it did]. Presses and lifts are worked out, as the screen reports them.
 function touch(e, steps, end = 9) {
   let held = 0;
   e.setFrets(0, 0);
-  for (const [t, now] of steps) {
+  for (const [t, now, slid] of steps) {
     const pressed = now & ~held;
     e.update(t);
-    pressed ? e.tap(now, pressed, t) : e.lift(now, t);
+    if (slid) e.slide(now, slid, t);
+    else pressed ? e.tap(now, pressed, t) : e.lift(now, t);
     held = now;
   }
   for (let t = e.time; t < end; t += 0.01) e.update(t);
@@ -78,5 +80,38 @@ test('taps can be replayed from a recording', () => {
   const info = { notes: [[1, 3, 'strum', 0], [2, 4, 'strum', 0]], frets: 0 };
   const at = (song, now) => ({ song, source: 'touch', now });
   const e = replay({ info, inputs: [at(0.99, 1), at(1.02, 3), at(1.2, 1), at(1.3, 0), at(2, 4)], end: 3 });
+  assert.deepEqual([e.hits, e.overstrums], [2, 0]);
+});
+
+test('sliding a finger plays hammer-ons and pull-offs', () => {
+  const run = [N(1, 1), N(1.15, 2, 'hopo'), N(1.3, 4, 'hopo'), N(1.45, 2, 'hopo'), N(1.6, 1, 'hopo')];
+  assert.deepEqual(touch(song(run), [[1, 1], [1.15, 2, 2], [1.29, 4, 4], [1.46, 2, 2], [1.62, 1, 1]]), [5, 0]);
+  assert.deepEqual(touch(song(run.slice(0, 2)), [[1, 1], [1.05, 2, 2]]), [2, 0]);          // there early: plays as it arrives
+  assert.deepEqual(touch(song([N(1, 1), N(1.2, 4, 'hopo')]), [[1, 1], [1.17, 2, 2], [1.2, 4, 4]]), [2, 0]); // crossing a fret
+  assert.deepEqual(touch(song([N(1, 2), N(1.1, 8), N(1.2, 1, 'hopo')]), [[1, 2], [1.1, 10], [1.2, 9, 1]]), [3, 0]); // another finger still down
+});
+
+test('sliding is not a strum, and costs nothing by itself', () => {
+  assert.deepEqual(touch(song([N(1, 1), N(1.3, 2)]), [[1, 1], [1.3, 2, 2]]), [1, 0]);
+  assert.deepEqual(touch(song([N(1, 1), N(3, 1)]), [[1, 1], [1.5, 2, 2], [1.7, 4, 4], [2, 0], [3, 1]]), [2, 0]);
+});
+
+test('you lead: slides play hammer-ons, and crossing a fret is not a wrong note', () => {
+  const notes = [N(1, 1), N(1.3, 4, 'hopo'), N(1.6, 1, 'hopo'), N(2, 2)];
+  const e = lead(notes, [[1, 1], [1.25, 2, 2], [1.36, 4, 4], [1.5, 2, 2], [1.6, 1, 1]], 1.9);
+  assert.deepEqual([e.next, e.wrong], [3, 0]);
+  const f = lead(notes, [[1, 1], [1.3, 2, 2]], 1.55);
+  assert.deepEqual([f.next, f.wrong], [2, 1]);                 // staying on the wrong fret still moves on
+});
+
+test('a sliding finger has to go clearly past the border', () => {
+  assert.deepEqual([0.5, 4.99, 5.2, -1].map(x => laneAt(x)), [0, 4, 4, 0]);
+  assert.deepEqual([1.05, 1.2, 3.5].map(x => laneAt(x, 0)), [0, 1, 3]);
+  assert.deepEqual([0.95, 0.8].map(x => laneAt(x, 1)), [1, 0]);
+});
+
+test('slides can be replayed from a recording', () => {
+  const info = { notes: [[1, 1, 'strum', 0], [1.2, 2, 'hopo', 0]], frets: 0 };
+  const e = replay({ info, inputs: [{ song: 1, source: 'touch', now: 1 }, { song: 1.2, source: 'slide', now: 2 }], end: 3 });
   assert.deepEqual([e.hits, e.overstrums], [2, 0]);
 });

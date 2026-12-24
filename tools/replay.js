@@ -19,11 +19,12 @@ export function replay({ info, inputs, whammy = [], end }, { rules, shift = 0, u
     if (t > until) break;
     runTo(t);
     if (x.position !== undefined) { engine.setWhammy(x.position, last); continue; }
-    if (x.source === 'touch') {
-      const pressed = x.now & ~touched;
+    if (x.source === 'touch' || x.source === 'slide') {
+      const pressed = x.now & ~touched, slid = x.source === 'slide';
       touched = x.now;
       const held = touched | buttons & 31;
-      pressed ? engine.tap(held, pressed, last) : engine.lift(held, last);
+      if (slid) engine.slide(held, pressed || touched, last);
+      else pressed ? engine.tap(held, pressed, last) : engine.lift(held, last);
       continue;
     }
     if (x.source === 'resume') { held.guitar = x.now; held.keyboard = 0; } else held[x.source] = x.now;

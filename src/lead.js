@@ -14,6 +14,8 @@ export const EARLIEST = 0.75;              // seconds; strums further ahead of a
 const SETTLE = 0.08, SETTLE_EMPTY = 0.12;  // seconds before wrong frets, or none, count as a failed hammer-on or pull-off
 const HALVES = 0.1;                        // seconds; each further one halves a note's timing points
 
+const PASSING = 0.15;                       // the same for a finger sliding over a touchscreen
+
 export const WRONG_SHARE = 0.5;            // of a note's points, when other frets were played
 
 // From 1 for a note that's right on time towards 0 for one that's far off.
@@ -143,6 +145,16 @@ export class LeadEngine extends Engine {
     this.frets = fresh;                                  // sounds like what was tapped, not what was still held
     this.#play(n, t, 'wrong');
     this.frets = held;
+  }
+
+  slide(held, reached, t) {
+    const { next } = this;
+    this.setFrets(held, t);
+    const n = this.notes[this.next];
+    if (this.next > next || !n || !this.rules.frets) return;
+    if (held !== reached && this.canSkipStrum(n) && this.fits(n.mask, reached) && t >= n.time - FLOW) {
+      this.#play(n, t, 'legato');
+    } else if (this.slip) this.slip.sure = t + PASSING;  // it may only be crossing this fret
   }
 
   update(t) {

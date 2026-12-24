@@ -15,6 +15,8 @@
   #hud.middle b { font-size: 34px; } #hud.middle span { margin-bottom: 5px; color: #d9bccb; }
   #hud.top { left: 50%; bottom: auto; top: 12px; transform: translateX(-50%); grid-template: auto auto / repeat(3, 130px); grid-auto-flow: column; justify-items: center; }
   #hud.top b { font-size: 30px; } #hud.top span { margin: 0; font-size: 14px; }
+  #mods { position: fixed; left: 24px; bottom: 20px; padding: 5px 12px; border-radius: 8px; background: #ffd52e; color: #16171d; font-size: 15px; font-weight: 600; pointer-events: none; }
+  .pads #mods { left: 14px; bottom: calc(var(--pads) + 62px); font-size: 12px; padding: 3px 8px; }
   #count { position: fixed; left: 50%; top: 51.4%; display: grid; place-items: center; box-sizing: border-box; width: 13vh; height: 13vh;
     border: 0.6vh solid #4be070; border-radius: 50%; background: #1b3a25; color: #fff; font-size: 6.5vh; font-weight: 700; pointer-events: none; }
   #crowd { position: fixed; top: 16px; right: 24px; width: 220px; text-align: center; pointer-events: none; color: #c3c5ce; font-size: 14px; } #crowd b { font-size: 18px; color: #e8e9ec; }
@@ -107,6 +109,7 @@
 <canvas id="stage"></canvas>
 <div id="hud" hidden><b id="score">0</b><span>Score</span><b id="mult">1×</b><span>Multiplier</span><b id="streak">0</b><span>Streak</span></div>
 <div id="crowd" hidden><span>Crowd</span> <b id="crowdMood"></b><div id="crowdLine"><i id="crowdMark"></i></div></div>
+<div id="mods" hidden></div>
 <div id="count" hidden></div>
 <div id="pads" aria-label="Frets"></div>
 <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
@@ -145,16 +148,16 @@
     "./src/blocks.js": "./src/blocks.js?v=c4cad20fbf",
     "./src/blurbs.js": "./src/blurbs.js?v=0737d1ac2b",
     "./src/chart.js": "./src/chart.js?v=ee192f8f65",
-    "./src/cheers.js": "./src/cheers.js?v=2df921c403",
+    "./src/cheers.js": "./src/cheers.js?v=f5d6dae213",
     "./src/constellation.js": "./src/constellation.js?v=4ba1405236",
-    "./src/crowd.js": "./src/crowd.js?v=340a617ea1",
+    "./src/crowd.js": "./src/crowd.js?v=3ad3100c95",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
-    "./src/engine.js": "./src/engine.js?v=eb8f4f7dfb",
-    "./src/input.js": "./src/input.js?v=5b95632c60",
-    "./src/lead.js": "./src/lead.js?v=d8216a3099",
+    "./src/engine.js": "./src/engine.js?v=059787d1be",
+    "./src/input.js": "./src/input.js?v=d7e127f3d5",
+    "./src/lead.js": "./src/lead.js?v=6359fd6116",
     "./src/library.js": "./src/library.js?v=62064622b7",
     "./src/listen.js": "./src/listen.js?v=94ec934f63",
-    "./src/main.js": "./src/main.js?v=05fccf6cb7",
+    "./src/main.js": "./src/main.js?v=bcc128f96d",
     "./src/mapping.js": "./src/mapping.js?v=ceefd56902",
     "./src/modifiers.js": "./src/modifiers.js?v=db0524ebbf",
     "./src/notation.js": "./src/notation.js?v=16e700ffb8",
@@ -163,13 +166,13 @@
     "./src/pile.js": "./src/pile.js?v=166e20c3af",
     "./src/render.js": "./src/render.js?v=3c25141e26",
     "./src/road.js": "./src/road.js?v=c4d6364a6e",
-    "./src/roar.js": "./src/roar.js?v=e6b6ab34e4",
     "./src/saved.js": "./src/saved.js?v=3193ad041a",
     "./src/scores.js": "./src/scores.js?v=0de2a11239",
     "./src/sheet.js": "./src/sheet.js?v=5c94166ae0",
+    "./src/shouts.js": "./src/shouts.js?v=4decb3d1c2",
     "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",
     "./src/telemetry.js": "./src/telemetry.js?v=7c7997858e",
-    "./src/touch.js": "./src/touch.js?v=826d4e402e",
+    "./src/touch.js": "./src/touch.js?v=52c6d2d4b9",
     "./src/tune.js": "./src/tune.js?v=5c2f448cbf",
     "./src/views.js": "./src/views.js?v=05359ad4c8"
   }

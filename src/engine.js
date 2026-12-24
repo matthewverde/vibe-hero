@@ -129,6 +129,17 @@ export class Engine {
     this.strumAt = t; this.strumFrets = fresh; this.strumWait = TOGETHER;
   }
 
+  // Sliding a finger to another fret is a hammer-on or pull-off: it doesn't strum. reached: the fret it slid to.
+  slide(held, reached, t) {
+    const { hits } = this;
+    this.setFrets(held, t);
+    const n = this.notes[this.next];
+    if (this.hits > hits || !this.rules.frets || !n || Math.abs(n.time - t) > this.rules.window) return;
+    this.frets = reached;                                // another finger still lifting doesn't matter
+    this.#tryLegato(n, t, !this.rules.strums);
+    this.frets = held;
+  }
+
   // Lifting a finger from a touchscreen never plays anything.
   lift(held, t) {
     this.update(t);

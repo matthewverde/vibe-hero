@@ -60,7 +60,8 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 |---|---|
 | `src/engine.js` | Game rules: hits, misses, hammer-ons, sustains, score |
 | `src/lead.js` | The rules of "You lead", where the song waits for the player |
-| `src/crowd.js`, `src/cheers.js`, `src/roar.js` | The crowd of a Live Show: its mood, and its sound |
+| `src/crowd.js`, `src/cheers.js`, `src/shouts.js` | The crowd of a Live Show: its mood, its sound, and where each shout is in `sounds/shouts.mp3` |
+| `sounds/` | The crowd's sounds, and where they come from |
 | `src/touch.js` | The frets on a touchscreen |
 | `src/modifiers.js` | Optional twists picked before a song, such as "No strumming" |
 | `src/notation.js`, `sheet.js` | Writes a chart as sheet music, and draws it for "You lead" |

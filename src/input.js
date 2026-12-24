@@ -95,14 +95,14 @@ export class Input {
     return !pad || !isPico(pad.id) || pad.axes?.[2] === undefined ? 0 : Math.round((pad.axes[2] + 1) * 50) / 100; // sent as -1 to 1
   }
 
-  // Frets on a touchscreen: held now, the one just pressed (0 when one was lifted), and how many ms ago.
-  touch(held, pressed, ago) {
+  // Frets on a touchscreen: held now, the one just pressed (0 when one was lifted), how many ms ago, and whether a finger slid there.
+  touch(held, pressed, ago, slid) {
     this.poll();
     if (this.waiting) return;
-    this.onChange?.('touch', this.touches, held);
+    this.onChange?.(slid ? 'slide' : 'touch', this.touches, held);
     this.touches = held;
     this.buttons = this.keys | this.pad | held;
-    this.onTouch?.(this.buttons & 31, pressed, ago);
+    this.onTouch?.(this.buttons & 31, pressed, ago, slid);
   }
 
   // Call often: browsers only report controllers when asked.

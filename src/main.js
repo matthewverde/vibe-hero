@@ -57,6 +57,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   $('timing').hidden = name !== 'playing';
   $('crowd').hidden = !game?.crowd || (name !== 'playing' && name !== 'paused');
   $('count').hidden = true;                           // drawCount shows it
+  $('mods').hidden = !game?.mods || (name !== 'playing' && name !== 'paused');
   showPads();
   $('title').textContent = title;
   $('note').textContent = note;
@@ -291,12 +292,15 @@ async function choose(pick) {
   } catch (e) { songMenu(`Couldn't open "${pick.name}": ${e.message}`); }
 }
 
+// They stay on from song to song, so it's easy to forget one that changes how a song is played.
+const modsOn = (names = modifiers.names) => names ? `${names} is on. You can turn it off under Modifiers.` : '';
+
 function levelMenu(pick, song) {
   const diffs = [SUPER_EASY, ...DIFFICULTIES].filter(d => song.tracks[d]);
   show('difficulty', pick.name, [
       ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${d === SUPER_EASY ? ', only green and red' : ''}${lead ? '' : best(pick.name, modifiers.label(d), song.tracks[d].length)}`, go: () => play(pick, song, d) })),
     { label: 'Modifiers', detail: modifiers.summary || 'None', go: () => modifierMenu(pick, song) },
-  ], '', { back: () => songMenu('', pick), at: diffs.indexOf('Easy') });
+  ], modsOn(), { back: () => songMenu('', pick), at: diffs.indexOf('Easy') });
 }
 
 function modifierMenu(pick, song, at = 0) {
@@ -341,7 +345,7 @@ async function play(pick, song, diff, stems) {
     fix: n => { player.giveBack(); player.guitar(true); view.flash(n.mask); },
   }, (ticks.at(-1) + first.time) / 2, modifiers.rules) : new Engine(notes, {
     hit: (n, t, how) => { crowd?.add(1); player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); },
-    miss: (n, t) => { crowd?.add(0); player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
+    miss: (n, t) => { crowd?.add(0, 1, n.tried === 'unstrummed'); player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
     overstrum: t => { crowd?.add(0, 0.5); player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
   }, modifiers.rules);
   engine.setFrets(input.buttons & 31, -10);
@@ -351,6 +355,7 @@ async function play(pick, song, diff, stems) {
   view.load({ ...song, notes });
   game = { pick, song, diff, label: modifiers.label(diff), mods: modifiers.names, stems, player, engine, end: Math.max(song.end + 1.5, player.duration), lead, ticks, crowd };
   [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
+  $('mods').textContent = game.mods;
   show('playing', '', []);
   if (lead) return;                                   // the debugging tools only know the normal rules
   telemetry.start({ song: pick.name, difficulty: game.label, offsetMs: offset, lookMs: look, view: chosen.id, display: view.info,
@@ -646,11 +651,12 @@ position => {
   game.engine.setWhammy(position, now());
   telemetry.add('whammy', now(), { position });
 }, offerSetUp,
-(held, pressed, ago) => {
-  if (screen === 'tuning' && pressed) return tuneButton(game.tuner.view === 'live' && pressed >= 8 ? pressed === 8 ? 3 : 4 : 6);
+(held, pressed, ago, slid) => {
+  if (screen === 'tuning' && pressed && !slid) return tuneButton(game.tuner.view === 'live' && pressed >= 8 ? pressed === 8 ? 3 : 4 : 6);
   if (screen !== 'playing') return;
   const t = now() - ago / 1000;
-  pressed ? game.engine.tap(held, pressed, t) : game.engine.lift(held, t);
+  if (slid) game.engine.slide(held, pressed, t);
+  else pressed ? game.engine.tap(held, pressed, t) : game.engine.lift(held, t);
 });
 const pads = new Pads($('pads'), (...touch) => input.touch(...touch));
 noZoom(() => document.body.classList.contains('pads'));

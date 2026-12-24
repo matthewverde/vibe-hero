@@ -1,6 +1,7 @@
 import { Engine } from './engine.js';
 import { Input } from './input.js';
-import { Mapping, ACTIONS, keyName } from './mapping.js';
+import { Mapping, ACTIONS, keyName, isPico } from './mapping.js';
+import { partName } from './listen.js';
 import { Player, ctx } from './audio.js';
 import { Renderer } from './render.js';
 import { findSongs } from './library.js';
@@ -160,21 +161,74 @@ function removeMenu() {
 }
 
 function buttonMenu(at = 0, note = 'Select one, then press the guitar button or key you want for it.') {
-  const map = input.padId && mapping.pad(input.padId);
+  const map = input.padId && mapping.pad(input.padId), stepByStep = input.newPad ?? (input.padId && !isPico(input.padId) ? input.padId : null);
   show('buttons', 'Button mapping', [
     ...ACTIONS.map((label, i) => ({ label, go: () => chooseButton(i),
-      detail: [map ? map[i] >= 0 ? `Guitar button ${map[i] + 1}` : 'No guitar button' : '', 'Key ' + mapping.keysFor(i).map(keyName).join(' or ')].filter(Boolean).join(', ') })),
-    { label: 'Back to normal', detail: 'Undo all changes', go: () => { mapping.reset(); buttonMenu(9, 'All buttons and keys are back to normal.'); } },
+      detail: [map ? map[i] !== -1 ? `Guitar ${partName(map[i])}` : 'No guitar button' : '', 'Key ' + mapping.keysFor(i).map(keyName).join(' or ')].filter(Boolean).join(', ') })),
+    { label: 'Whammy bar', detail: !input.padId ? 'Plug in a guitar first' : mapping.whammy(input.padId) || isPico(input.padId) ? 'Ready' : 'Not set up', go: chooseWhammy },
+    ...stepByStep ? [{ label: 'Set up step by step', detail: 'All buttons, one at a time', go: () => setUp(stepByStep) }] : [],
+    { label: 'Back to normal', detail: 'Undo all changes', go: () => { mapping.reset(); buttonMenu(10, 'All buttons and keys are back to normal.'); } },
   ], note, { back: () => settings(6), at });
+}
+
+async function chooseWhammy() {
+  const id = input.padId;
+  if (!id) return buttonMenu(9, 'Plug in your guitar and set up its buttons first.');
+  show('choosing', 'Whammy bar', [{ label: 'Cancel', go: () => input.cancelChoice() }], 'Push the whammy bar all the way, then let it go.');
+  const choice = await input.chooseWhammy(id);
+  if (choice) mapping.setWhammy(id, choice.whammy);
+  input.settle();
+  buttonMenu(9, choice ? 'The whammy bar is ready.' : undefined);
+}
+
+// Walks through every button of a controller we don't know. Nothing is saved until the end.
+const STEPS = [0, 1, 2, 3, 4, 5, 6, 8];
+let declined = new Set();
+function offerSetUp(id) {
+  if (screen === 'asking' && offered === id) return setUp(id); // pressed again, on the offer itself
+  if (declined.has(id) || !['main', 'songs', 'settings'].includes(screen)) return;
+  offered = id;
+  show('asking', 'New controller found', [{ label: 'Set it up', detail: 'About a minute', go: () => setUp(id) },
+    { label: 'Not now', go: () => { offered = null; declined.add(id); mainMenu(); } }],
+    'Press any button on it to start. You only need to do this once.');
+}
+let offered = null;
+async function setUp(id) {
+  offered = null;
+  const rest = [...navigator.getGamepads()].find(p => p?.id === id)?.axes.slice();
+  if (!rest) return mainMenu();
+  const map = ACTIONS.map(() => -1), skipped = [], count = STEPS.length + 1;
+  const page = (title, note) => show('choosing', title, [{ label: 'Skip this one', go: () => input.cancelChoice('skip') }, { label: 'Cancel', detail: 'Nothing will be saved', go: () => input.cancelChoice() }], note);
+  const cancelled = () => { declined.add(id); input.settle(); mainMenu(); };
+  for (let i = 0, problem = ''; i < STEPS.length;) {
+    const action = STEPS[i], strum = action === 5 || action === 6;
+    page(ACTIONS[action], `${problem}Step ${i + 1} of ${count}. ${strum ? `Push the strum bar ${action === 5 ? 'up' : 'down'} and hold it for a moment.` : action === 8 ? 'Press the button you want for pausing, such as plus or start.' : 'Press this fret on the guitar.'}`);
+    const choice = await input.choose({ strum, only: id, rest });
+    if (!choice) return cancelled();
+    const used = choice === 'skip' ? -1 : map.indexOf(choice.button);
+    problem = used >= 0 ? `That one is already the ${ACTIONS[used].toLowerCase()}. ` : '';
+    if (problem) continue;
+    if (choice === 'skip') skipped.push(ACTIONS[action].toLowerCase()); else map[action] = choice.button;
+    i++;
+  }
+  page('Whammy bar', `Step ${count} of ${count}. Push the whammy bar all the way, then let it go.`);
+  const choice = await input.chooseWhammy(id);
+  if (!choice) return cancelled();
+  if (choice === 'skip') skipped.push('whammy bar');
+  if (map.every(b => b === -1)) return cancelled();
+  mapping.setPad(id, map, choice.whammy);
+  input.settle();
+  show('asking', 'Your guitar is ready', [{ label: 'Play', go: () => songMenu() }, { label: 'Main menu', go: () => mainMenu() }],
+    skipped.length ? `Skipped: ${skipped.join(', ')}. You can set these later under Settings > Button mapping.` : 'Strum to move, green to select, red to go back.');
 }
 
 async function chooseButton(action) {
   show('choosing', ACTIONS[action], [{ label: 'Cancel', go: () => input.cancelChoice() }], 'Press the guitar button or key you want for this.');
-  const choice = await input.choose();
+  const choice = await input.choose({ strum: action === 5 || action === 6 });
   if (choice?.key) mapping.setKey(choice.key, action);
   else if (choice) mapping.setButton(choice.pad, action, choice.button);
   input.settle();                                     // the chosen button is probably still held down
-  buttonMenu(action, choice ? `${ACTIONS[action]} is now ${choice.key ? 'key ' + keyName(choice.key) : 'guitar button ' + (choice.button + 1)}.` : undefined);
+  buttonMenu(action, choice ? `${ACTIONS[action]} is now ${choice.key ? 'key ' + keyName(choice.key) : 'guitar ' + partName(choice.button)}.` : undefined);
 }
 
 function bestOf(name) {
@@ -452,7 +506,7 @@ position => {
   if (screen !== 'playing') return;
   game.engine.setWhammy(position, now());
   telemetry.add('whammy', now(), { position });
-});
+}, offerSetUp);
 
 let fromFolder = [], folderName = '', saved = [];
 function listSongs() {
@@ -533,8 +587,8 @@ function frame(ms) {
   due = Math.max(due + FRAME, ms + FRAME / 2);        // keep an even beat, but don't rush to catch up
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms;
   $('guitar').classList.toggle('on', input.connected);
-  setText('pad', input.connected ? 'Guitar connected' : 'Guitar not connected');
-  setText('padHelp', input.connected ? '' : 'Plug it in and press any of its buttons');
+  setText('pad', input.connected ? 'Guitar connected' : input.newPad ? 'New controller found' : 'Guitar not connected');
+  setText('padHelp', input.connected ? '' : input.newPad ? 'Set it up in Settings > Button mapping' : 'Plug it in and press any of its buttons');
 
   // In menus and while paused nothing moves, so only draw for a moment after a change.
   const moving = screen === 'playing' || screen === 'tuning';

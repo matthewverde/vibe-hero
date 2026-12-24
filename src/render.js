@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 export const COLORS = [0x35c759, 0xff4b45, 0xffd52e, 0x4a9bff, 0xff9626];
 const OPEN = 0xb56bff, DEAD = 0x44464e;
 const SPEED = 9, AHEAD = 2.8, BEHIND = 0.35;   // units per second, seconds, seconds
+const MUTE = new THREE.Color(0x9a9ca6);
 const laneX = i => (i - 2) * 1.1;
 const lanesOf = n => n.mask ? [0, 1, 2, 3, 4].filter(i => n.mask >> i & 1) : [null];
 
@@ -53,7 +54,8 @@ export class Renderer {
     const lit = color => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 });
     this.mats = Object.fromEntries([...COLORS, OPEN, DEAD].map(c => [c, lit(c)]));
     this.tails = Object.fromEntries([...COLORS, OPEN, DEAD].map(c => [c, flat(c)]));
-    const dark = flat(0x15161b), white = flat(0xffffff), faint = flat(0xb4b7c2, { transparent: true, opacity: 0.4, depthWrite: false });
+    const dark = flat(0x15161b), white = flat(0xffffff);
+    const ribbon = flat(0xffffff, { vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false });
     const pool = make => {
       const list = []; let used = 0;
       return { take: () => { const m = list[used] ?? (list.push(make()), this.scene.add(list[used]), list[used]); used++; m.visible = true; return m; },
@@ -63,10 +65,15 @@ export class Renderer {
       gem: pool(() => { const m = new THREE.Mesh(gem); m.add(new THREE.Mesh(top)); m.children[0].position.y = 0.1; return m; }),
       bar: pool(() => new THREE.Mesh(box)),
       beat: pool(() => new THREE.Mesh(box)),
-      link: pool(() => new THREE.Mesh(box, faint)),
+      link: pool(() => {
+        const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 3));
+        return new THREE.Mesh(g, ribbon);
+      }),
     };
     // Marker on each note: dark = strum, white = hammer-on or pull-off, none = tap.
     this.markers = { strum: dark, hopo: white, tap: null };
+    this.linkColors = [new THREE.Color(), new THREE.Color()];
     this.beatMats = [flat(0x2c2e37), flat(0x5b5e6b)];
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -91,21 +98,28 @@ export class Renderer {
     this.targets.forEach((t, i) => { if (!mask || mask >> i & 1) t.heat = 1; });
   }
 
-  // A faint line from the previous note, meaning this one needs no strum.
+  // A thin colored line from the previous note, meaning this one needs no strum.
+  // It fades from one note's color to the next, so it can't be mistaken for the highway's lines.
   #link(pool, from, to, z) {
     let best = null;                                  // join the closest pair of frets
     for (const a of lanesOf(from)) for (const b of lanesOf(to)) {
-      const x1 = laneX(a ?? 2), x2 = laneX(b ?? 2);
-      if (!best || Math.abs(x1 - x2) < Math.abs(best[0] - best[1])) best = [x1, x2];
+      if (!best || Math.abs((a ?? 2) - (b ?? 2)) < Math.abs((best[0] ?? 2) - (best[1] ?? 2))) best = [a, b];
     }
-    let [x1, x2] = best, z1 = z(from.time);
-    const z2 = z(to.time);
+    let z1 = z(from.time), x1 = laneX(best[0] ?? 2);
+    const z2 = z(to.time), x2 = laneX(best[1] ?? 2);
     if (z2 >= -0.05) return;
-    if (z1 > 0) { x1 += (x2 - x1) * z1 / (z1 - z2); z1 = 0; } // start at the rings once it's played
+    const [c1, c2] = best.map((lane, i) => this.linkColors[i].set(lane === null ? OPEN : COLORS[lane]).lerp(MUTE, 0.25));
+    if (z1 > 0) {                                     // start at the rings once it's played
+      const gone = z1 / (z1 - z2);
+      x1 += (x2 - x1) * gone; c1.lerp(c2, gone); z1 = 0;
+    }
     const m = pool.take(), dx = x2 - x1, dz = z2 - z1;
     m.position.set((x1 + x2) / 2, 0.02, (z1 + z2) / 2);
-    m.scale.set(0.09, 0.01, Math.hypot(dx, dz));
+    m.scale.set(0.08, 1, Math.hypot(dx, dz));
     m.rotation.y = Math.atan2(dx, dz);
+    const { position, color } = m.geometry.attributes;
+    for (let i = 0; i < 4; i++) { const c = position.getZ(i) > 0 ? c2 : c1; color.setXYZ(i, c.r, c.g, c.b); }
+    color.needsUpdate = true;
   }
 
   draw(t, engine, beats, frets, dt) {

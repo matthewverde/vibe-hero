@@ -53,7 +53,7 @@ export class Renderer {
     const lit = color => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 });
     this.mats = Object.fromEntries([...COLORS, OPEN, DEAD].map(c => [c, lit(c)]));
     this.tails = Object.fromEntries([...COLORS, OPEN, DEAD].map(c => [c, flat(c)]));
-    const dark = flat(0x15161b), white = flat(0xffffff);
+    const dark = flat(0x15161b), white = flat(0xffffff), faint = flat(0xb4b7c2, { transparent: true, opacity: 0.4, depthWrite: false });
     const pool = make => {
       const list = []; let used = 0;
       return { take: () => { const m = list[used] ?? (list.push(make()), this.scene.add(list[used]), list[used]); used++; m.visible = true; return m; },
@@ -63,16 +63,11 @@ export class Renderer {
       gem: pool(() => { const m = new THREE.Mesh(gem); m.add(new THREE.Mesh(top)); m.children[0].position.y = 0.1; return m; }),
       bar: pool(() => new THREE.Mesh(box)),
       beat: pool(() => new THREE.Mesh(box)),
+      link: pool(() => new THREE.Mesh(box, faint)),
     };
     // Marker on each note: dark = strum, white = hammer-on or pull-off, none = tap.
     this.markers = { strum: dark, hopo: white, tap: null };
     this.beatMats = [flat(0x2c2e37), flat(0x5b5e6b)];
-    // Neon arcs between notes: a bright core inside a soft purple glow.
-    this.arcs = [
-      new Arcs(this.scene, 0.026, flat(0xc98aff)),
-      new Arcs(this.scene, 0.06, flat(0x7a1cff, { transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false })),
-      new Arcs(this.scene, 0.12, flat(0x5a10ff, { transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false })),
-    ];
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -96,22 +91,26 @@ export class Renderer {
     this.targets.forEach((t, i) => { if (!mask || mask >> i & 1) t.heat = 1; });
   }
 
-  // An arc from the previous note, meaning this one needs no strum.
-  #link(from, to, z) {
+  // A faint line from the previous note, meaning this one needs no strum.
+  #link(pool, from, to, z) {
     let best = null;                                  // join the closest pair of frets
     for (const a of lanesOf(from)) for (const b of lanesOf(to)) {
       const x1 = laneX(a ?? 2), x2 = laneX(b ?? 2);
       if (!best || Math.abs(x1 - x2) < Math.abs(best[0] - best[1])) best = [x1, x2];
     }
-    const z1 = z(from.time), z2 = z(to.time);
-    if (z2 >= -0.05 || z2 < -20) return;              // played, or still lost in the fog
-    const start = z1 > 0 ? z1 / (z1 - z2) : 0;        // begins at the rings once the first note is played
-    for (const a of this.arcs) a.add(best[0], z1, best[1], z2, start);
+    let [x1, x2] = best, z1 = z(from.time);
+    const z2 = z(to.time);
+    if (z2 >= -0.05) return;
+    if (z1 > 0) { x1 += (x2 - x1) * z1 / (z1 - z2); z1 = 0; } // start at the rings once it's played
+    const m = pool.take(), dx = x2 - x1, dz = z2 - z1;
+    m.position.set((x1 + x2) / 2, 0.02, (z1 + z2) / 2);
+    m.scale.set(0.09, 0.01, Math.hypot(dx, dz));
+    m.rotation.y = Math.atan2(dx, dz);
   }
 
   draw(t, engine, beats, frets, dt) {
-    const { gem, bar, beat } = this.pools, pools = Object.values(this.pools);
-    for (const p of [...pools, ...this.arcs]) p.reset();
+    const { gem, bar, beat, link } = this.pools, pools = Object.values(this.pools);
+    for (const p of pools) p.reset();
     if (engine) {
       const z = time => -(time - t) * SPEED;
       for (const b of visible(beats, t)) {
@@ -124,7 +123,7 @@ export class Renderer {
         if (n.time + n.len < t - BEHIND) continue;
         const dead = n.state === 'missed' || (n.state === 'hit' && !n.sustaining);
         const lanes = lanesOf(n), skip = n.state === 'waiting' && engine.canSkipStrum(n);
-        if (skip && n.index > 0) this.#link(engine.notes[n.index - 1], n, z);
+        if (skip && n.index > 0) this.#link(link, engine.notes[n.index - 1], n, z);
         for (const i of lanes) {
           const color = dead ? DEAD : i === null ? OPEN : COLORS[i], x = i === null ? 0 : laneX(i);
           if (n.len && !(n.state === 'hit' && n.held >= n.len)) {
@@ -149,7 +148,7 @@ export class Renderer {
         if (n.sustaining) this.targets.forEach((g, i) => { if (!n.mask || n.mask >> i & 1) g.heat = Math.max(g.heat, 0.55); });
       }
     }
-    for (const p of [...pools, ...this.arcs]) p.hide();
+    for (const p of pools) p.hide();
     this.targets.forEach((g, i) => {
       const down = frets >> i & 1;
       g.cap.visible = !!down;
@@ -166,52 +165,4 @@ function* visible(list, t) {
   let lo = 0, hi = list.length;
   while (lo < hi) { const m = lo + hi >> 1; if (list[m].time < t - BEHIND) lo = m + 1; else hi = m; }
   for (; lo < list.length && list[lo].time < t + AHEAD; lo++) yield list[lo];
-}
-
-// Many arched tubes in one mesh, rebuilt each frame, so they cost a single draw.
-class Arcs {
-  static STEPS = 16; static SIDES = 6; static MOST = 48;
-
-  constructor(scene, radius, material) {
-    const { STEPS, SIDES, MOST } = Arcs, ring = SIDES * (STEPS + 1), index = [];
-    this.radius = radius;
-    this.points = new THREE.BufferAttribute(new Float32Array(MOST * ring * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    for (let n = 0; n < MOST; n++) for (let i = 0; i < STEPS; i++) for (let k = 0; k < SIDES; k++) {
-      const a = n * ring + i * SIDES + k, b = n * ring + i * SIDES + (k + 1) % SIDES;
-      index.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
-    }
-    this.geometry = new THREE.BufferGeometry().setAttribute('position', this.points).setIndex(index);
-    material.side = THREE.DoubleSide;
-    const mesh = new THREE.Mesh(this.geometry, material);
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    this.count = 0;
-  }
-
-  reset() { this.count = 0; }
-
-  // From (x1, z1) to (x2, z2), skipping the part before `start` (0-1).
-  add(x1, z1, x2, z2, start) {
-    const { STEPS, SIDES, MOST } = Arcs;
-    if (this.count >= MOST) return;
-    const dx = x2 - x1, dz = z2 - z1, length = Math.hypot(dx, dz) || 1;
-    const height = Math.min(0.6, 0.2 + length * 0.09), across = -dz / length, along = dx / length;
-    let p = this.count++ * SIDES * (STEPS + 1) * 3;
-    for (let i = 0; i <= STEPS; i++) {
-      const u = start + (1 - start) * i / STEPS;
-      const slope = height * 4 * (1 - 2 * u) / length, tilt = 1 / Math.hypot(1, slope); // keeps the tube round
-      const x = x1 + dx * u, y = 0.12 + height * 4 * u * (1 - u), z = z1 + dz * u;
-      for (let k = 0; k < SIDES; k++) {
-        const a = k / SIDES * 2 * Math.PI, side = Math.cos(a) * this.radius, up = Math.sin(a) * this.radius;
-        this.points.array[p++] = x + across * side - dx / length * slope * tilt * up;
-        this.points.array[p++] = y + up * tilt;
-        this.points.array[p++] = z + along * side - dz / length * slope * tilt * up;
-      }
-    }
-  }
-
-  hide() {
-    this.geometry.setDrawRange(0, this.count * Arcs.STEPS * Arcs.SIDES * 6);
-    this.points.needsUpdate = true;
-  }
 }

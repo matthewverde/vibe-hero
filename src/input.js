@@ -5,8 +5,9 @@ const KEYS = { KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyG: 4,
   ArrowUp: 5, ArrowDown: 6, Enter: 6, Escape: 8 };
 
 export class Input {
-  constructor(onPress, onFrets) {
-    this.onPress = onPress; this.onFrets = onFrets;
+  constructor(onPress, onFrets, onChange) {
+    this.onPress = onPress; this.onFrets = onFrets; this.onChange = onChange;
+    this.pad = 0; this.lastKeys = 0;
     this.keys = 0; this.keyCodes = new Set();
     this.buttons = 0; this.connected = false;
     addEventListener('keydown', e => this.#key(e, true));
@@ -30,8 +31,11 @@ export class Input {
   poll() {
     const pad = [...navigator.getGamepads()].find(p => p && /2e8a/i.test(p.id)); // the Pico
     this.connected = !!pad;
-    let now = this.keys;
-    if (pad) for (let i = 0; i < 9; i++) if (pad.buttons[i]?.pressed) now |= 1 << i;
+    let held = 0;
+    if (pad) for (let i = 0; i < 9; i++) if (pad.buttons[i]?.pressed) held |= 1 << i;
+    if (held !== this.pad) { this.onChange?.('guitar', this.pad, held); this.pad = held; }
+    if (this.keys !== this.lastKeys) { this.onChange?.('keyboard', this.lastKeys, this.keys); this.lastKeys = this.keys; }
+    const now = this.keys | held;
     const was = this.buttons;
     if (now === was) return;
     this.buttons = now;

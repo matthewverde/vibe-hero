@@ -1,2 +1,3 @@
 node_modules/
+*.sng
 __pycache__/

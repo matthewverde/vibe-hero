@@ -7,8 +7,8 @@ const SPEED = 9, AHEAD = 2.8, BEHIND = 0.35;   // units per second, seconds, sec
 const laneX = i => (i - 2) * 1.1;
 
 export class Renderer {
-  constructor(canvas) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true });
+  constructor(canvas, smooth = true) {
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: smooth });
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x101116);
     this.scene.fog = new THREE.Fog(0x101116, 16, 27);
@@ -68,6 +68,12 @@ export class Renderer {
     this.beatMats = [flat(0x2c2e37), flat(0x5b5e6b)];
     this.resize();
     addEventListener('resize', () => this.resize());
+  }
+
+  get info() {
+    const gl = this.gl.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info');
+    return { gpu: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown',
+             width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, smoothEdges: gl.getContextAttributes().antialias };
   }
 
   resize() {

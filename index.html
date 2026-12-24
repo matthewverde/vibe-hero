@@ -31,6 +31,7 @@
     <label>Add a songs folder: <input id="folder" type="file" webkitdirectory multiple></label>
     <button id="forget" hidden>Remove saved songs</button>
     <label>Timing offset (ms): <input id="offset" type="number" step="5" min="-300" max="300"> Raise it if you have to play early to hit notes</label>
+    <label><input id="smooth" type="checkbox"> Smooth edges (looks better, but needs a faster graphics chip)</label>
   </div>
   <p id="help"><span id="pad"></span><br>Guitar: strum to move, green to select, plus to pause.<br>Keyboard: A S D F G for frets, up/down arrows to strum, Esc to pause.</p>
 </div></div>
@@ -40,13 +41,14 @@
     "./src/audio.js": "./src/audio.js?v=993e3e165a",
     "./src/chart.js": "./src/chart.js?v=e71929c1f6",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
-    "./src/engine.js": "./src/engine.js?v=93817c12cc",
-    "./src/input.js": "./src/input.js?v=58f30c7189",
+    "./src/engine.js": "./src/engine.js?v=45a57a882f",
+    "./src/input.js": "./src/input.js?v=b96bb97a06",
     "./src/library.js": "./src/library.js?v=62064622b7",
-    "./src/main.js": "./src/main.js?v=17386bac6d",
-    "./src/render.js": "./src/render.js?v=3455d283bc",
+    "./src/main.js": "./src/main.js?v=000bf7c501",
+    "./src/render.js": "./src/render.js?v=c857ede434",
     "./src/saved.js": "./src/saved.js?v=c3568f453d",
-    "./src/sng.js": "./src/sng.js?v=67fb3dbe5e"
+    "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",
+    "./src/telemetry.js": "./src/telemetry.js?v=a4ff4ead42"
   }
 }
 </script>

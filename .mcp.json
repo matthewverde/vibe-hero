@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "fret-game": { "command": "py", "args": ["tools/mcp_server.py"] }
+  }
+}

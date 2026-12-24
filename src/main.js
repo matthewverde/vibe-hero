@@ -6,9 +6,13 @@ import { findSongs } from './library.js';
 import { loadSaved, saveSong, clearSaved } from './saved.js';
 import { DIFFICULTIES } from './chart.js';
 import { demoSong } from './demo.js';
+import { Telemetry } from './telemetry.js';
 
 const $ = id => document.getElementById(id);
-const view = new Renderer($('stage'));
+// Smoothing edges takes almost half the drawing time on integrated graphics, so it's optional.
+const smooth = localStorage.getItem('smooth') === '1';
+const view = new Renderer($('stage'), smooth);
+const telemetry = new Telemetry();
 let songs = [demoSong];
 let game = null;      // { engine, player, song, pick, diff }
 let screen = 'songs'; // songs | difficulty | loading | playing | paused | results
@@ -68,14 +72,21 @@ async function play(pick, song, diff, stems) {
   if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
   const player = new Player(stems, song.audioShift);
   const engine = new Engine(song.tracks[diff], {
-    hit: n => { player.guitar(true); view.flash(n.mask); },
-    miss: () => player.guitar(false),
-    overstrum: () => player.guitar(false),
+    hit: (n, t, how) => { player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); },
+    miss: (n, t) => { player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
+    overstrum: t => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
   });
   engine.setFrets(input.buttons & 31, -10);
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
+  telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, display: view.info,
+    notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]) });
 }
+
+const state = () => {
+  const e = game.engine;
+  return { screen, score: Math.floor(e.score), streak: e.streak, hits: e.hits, notesPassed: e.next, guitarConnected: input.connected };
+};
 
 // Browsers block sound until a click or key press; guitar buttons don't count.
 async function soundOn() {
@@ -99,6 +110,7 @@ async function soundOn() {
 
 async function pause() {
   if (screen !== 'playing') return;
+  telemetry.flush(now(), state()); telemetry.pause();
   show('paused', 'Paused', [
     { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, { label: 'Quit song', go: quit }]);
   await ctx.suspend();
@@ -109,6 +121,7 @@ function quit() { game.player.stop(); game = null; ctx.resume(); songMenu(); }
 
 function results() {
   const e = game.engine;
+  telemetry.flush(now(), state()); telemetry.on = false;
   game.player.stop();
   const pct = Math.floor(e.hits / e.notes.length * 100);
   show('results', `${Math.floor(e.score).toLocaleString()} points`, [
@@ -128,7 +141,8 @@ const input = new Input(button => {
   if (button === 0) rows[cursor].go();
   if (button === 1 && screen === 'difficulty') songMenu();
   if (button === 8 && screen === 'paused') resume();
-}, frets => { if (screen === 'playing') game.engine.setFrets(frets, now()); });
+}, frets => { if (screen === 'playing') game.engine.setFrets(frets, now()); },
+(source, was, held) => { if (screen === 'playing') telemetry.add('input', now(), { source, was, now: held }); });
 
 let fromFolder = [], saved = [];
 function refresh(note, select) {
@@ -171,6 +185,8 @@ $('forget').onclick = async () => {
   saved = [];
   refresh('Removed the saved songs from this browser. Your original files are untouched.');
 };
+$('smooth').checked = smooth;
+$('smooth').onchange = e => { localStorage.setItem('smooth', e.target.checked ? '1' : '0'); location.reload(); };
 $('offset').value = offset;
 $('offset').oninput = e => { offset = Number(e.target.value) || 0; localStorage.setItem('offset', offset); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -188,7 +204,11 @@ let last = performance.now();
 function frame(ms) {
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms;
   const e = game?.engine;
-  view.draw(e ? now() : 0, e, game?.song.beats, input.buttons & 31, dt);
+  const began = performance.now();
+  // Draw for the moment this frame was due, not when the code got to run: steadier movement.
+  const t = e ? now() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
+  view.draw(t, e, game?.song.beats, input.buttons & 31, dt);
+  if (screen === 'playing') telemetry.frame(ms, performance.now() - began, now(), state());
   if (e) {
     $('score').textContent = Math.floor(e.score).toLocaleString();
     $('streak').textContent = e.streak;

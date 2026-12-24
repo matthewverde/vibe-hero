@@ -39,6 +39,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   screen = name; rows = items; cursor = Math.max(0, Math.min(at, items.length - 1)); goBack = back;
   $('menu').hidden = name === 'playing' || name === 'tuning';
   $('back').hidden = !back;
+  $('upload').hidden = name !== 'songs';
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('timing').hidden = name !== 'playing';
@@ -82,7 +83,7 @@ function mainMenu(at = 0) {
 
 function songMenu(note = '', select = null) {
   show('songs', 'Pick a song', songs.map(s => ({ label: s.name, under: s.artist, detail: bestOf(s.name), go: () => choose(s) })),
-    note || (songs.length > 1 ? '' : 'You can add your own songs in Settings.'),
+    note || (songs.length > 1 ? '' : 'Add your own with "Upload a song" at the top.'),
     { back: () => mainMenu(), at: songs.findIndex(s => select && s.name === select.name && s.artist === select.artist) });
 }
 
@@ -489,6 +490,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) screen === 'tuning' ? leaveTuning('Timing not changed.') : pause();
 });
 
+$('upload').onclick = () => { $('upload').blur(); pickFiles('sng'); };
 $('back').onclick = () => { $('back').blur(); goBack?.(); }; // blur, so Enter doesn't go back again
 
 // Input and rules run faster than the screen redraws, for tighter timing.

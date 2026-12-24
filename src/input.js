@@ -4,9 +4,10 @@ import { isPico } from './mapping.js';
 import { DirectionFinder, WhammyFinder, isHeld, whammyLevel } from './listen.js';
 
 export class Input {
-  constructor(mapping, onPress, onFrets, onChange, onWhammy, onNew) {
+  constructor(mapping, onPress, onFrets, onChange, onWhammy, onNew, onTouch) {
     this.mapping = mapping;
-    this.onPress = onPress; this.onFrets = onFrets; this.onChange = onChange; this.onWhammy = onWhammy; this.onNew = onNew;
+    this.onPress = onPress; this.onFrets = onFrets; this.onChange = onChange; this.onWhammy = onWhammy; this.onNew = onNew; this.onTouch = onTouch;
+    this.touches = 0;              // frets held on a touchscreen
     this.whammy = 0;               // 0 (resting) to 1
     this.pad = 0; this.lastKeys = 0;
     this.keys = 0; this.keyCodes = new Set();
@@ -94,6 +95,16 @@ export class Input {
     return !pad || !isPico(pad.id) || pad.axes?.[2] === undefined ? 0 : Math.round((pad.axes[2] + 1) * 50) / 100; // sent as -1 to 1
   }
 
+  // Frets on a touchscreen: held now, the one just pressed (0 when one was lifted), and how many ms ago.
+  touch(held, pressed, ago) {
+    this.poll();
+    if (this.waiting) return;
+    this.onChange?.('touch', this.touches, held);
+    this.touches = held;
+    this.buttons = this.keys | this.pad | held;
+    this.onTouch?.(this.buttons & 31, pressed, ago);
+  }
+
   // Call often: browsers only report controllers when asked.
   poll() {
     const held = this.#held();
@@ -108,7 +119,7 @@ export class Input {
     if (this.keys !== this.lastKeys) { this.onChange?.('keyboard', this.lastKeys, this.keys); this.lastKeys = this.keys; }
     const whammy = this.#whammy();
     if (whammy !== this.whammy) { this.whammy = whammy; this.onWhammy?.(whammy); }
-    const now = this.keys | held;
+    const now = this.keys | held | this.touches;
     const was = this.buttons;
     if (now === was) return;
     this.buttons = now;

@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width, viewport-fit=cover">
 <title>Vibe Hero</title>
 <link rel="icon" href="data:,">
 <style>
+  :root { --pads: 0%; } .pads { --pads: 27%; }
   [hidden] { display: none !important; }
   body { margin: 0; overflow: hidden; background: #101116; color: #e8e9ec; font: 16px system-ui, sans-serif; }
-  #stage { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #stage { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--pads)); }
   #hud { position: fixed; left: max(24px, calc(50% - 62vh)); bottom: 12vh; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
   #hud b { font-size: 38px; line-height: 1.1; } #hud span { color: #a4a7b3; margin-bottom: 12px; }
   #hud.middle { left: 50%; bottom: auto; top: 71.4%; transform: translate(-50%, -50%); justify-items: center; }
@@ -64,10 +65,40 @@
   #tuneDots { position: relative; width: min(420px, 80vw); height: 22px; border-radius: 6px; background: linear-gradient(#e8e9ec, #e8e9ec) center / 2px 100% no-repeat #23252e; }
   #tuneDots i { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #35c759; }
   #tuneScale { display: flex; justify-content: space-between; width: min(420px, 80vw); color: #a4a7b3; font-size: 14px; }
+  /* Touchscreens. .touch: the player uses one. .pads: the frets are on screen. */
+  html { touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } .touch { user-select: none; -webkit-user-select: none; }
+  #pads, #pause { display: none; } .touch #guitar { display: none; }
+  .pads #pads { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--pads) + 7%); display: flex; gap: 6px; box-sizing: border-box; touch-action: none;
+    padding: 7vh max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); -webkit-touch-callout: none; }
+  #pads i { flex: 1; box-sizing: border-box; border: 4px solid var(--c); border-radius: 18px; background: color-mix(in srgb, var(--c) 22%, #101116); }
+  #pads i.down { background: var(--c); }
+  #pads i:nth-child(1) { --c: #35c759; } #pads i:nth-child(2) { --c: #ff4b45; } #pads i:nth-child(3) { --c: #ffd52e; } #pads i:nth-child(4) { --c: #4a9bff; } #pads i:nth-child(5) { --c: #ff9626; }
+  .pads #pause { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: grid; place-items: center; width: 48px; height: 48px;
+    padding: 0; color: #e8e9ec; background: #23252ecc; border: 0; border-radius: 50%; z-index: 1; }
+  .pads #menu { z-index: 2; } .pads #hud { pointer-events: none; }
+  .pads #hud:not(.middle, .top) { left: 14px; bottom: auto; top: 10px; } .pads #hud:not(.middle, .top) b { font-size: 26px; } .pads #hud:not(.middle, .top) span { margin-bottom: 4px; font-size: 13px; }
+  .pads #hud.middle { top: calc((100% - var(--pads)) * .714); } .pads #count { top: calc((100% - var(--pads)) * .514); }
+  .pads #timing { bottom: calc(var(--pads) + 1%); pointer-events: none; }
+  @media (max-width: 760px) {
+    #songLinks { top: 80px; gap: 8px; } #songLinks > * { padding: 0 14px; }
+    h1 { font-size: 28px; } #list { max-height: max(180px, calc(100vh - 300px)); }
+    #hud.top { grid-template-columns: repeat(3, 92px); left: 12px; transform: none; } #hud.top b { font-size: 24px; }
+    .pads:has(#hud.top) #stage { top: 60px; height: calc(100% - var(--pads) - 108px); } .pads:has(#hud.top) #count { top: calc(60px + (100% - var(--pads) - 108px) * .514); }
+    #timing { font-size: 13px; gap: 8px; } #timing > span { min-width: 66px; }
+  }
+  @media (max-height: 480px) {
+    #menu { padding: 12px 0; } h1 { font-size: 24px; margin: 0 0 4px; } #note { margin: 0 0 8px; } #list { max-height: none; } #list .row { padding: 9px 16px; } #blurb { margin-top: 14px; }
+    #songLinks { top: 12px; } .pads { --pads: 30%; } .pads #timing { left: auto; right: 10px; transform: none; font-size: 12px; gap: 6px; } .pads #timing > span { min-width: 58px; } .pads #timingLine { width: 90px; }
+    .pads #hud:is(.middle, .top) { left: 14px; top: 10px; transform: none; grid-template: none; grid-auto-flow: row; justify-items: start; }
+    .pads #hud:is(.middle, .top) b { font-size: 26px; } .pads #hud:is(.middle, .top) span { margin-bottom: 4px; font-size: 13px; color: #a4a7b3; }
+    #tune { padding: 10px; gap: 5px; } #tune h2 { font-size: 20px; }
+  }
 </style>
 <canvas id="stage"></canvas>
 <div id="hud" hidden><b id="score">0</b><span>Score</span><b id="mult">1×</b><span>Multiplier</span><b id="streak">0</b><span>Streak</span></div>
 <div id="count" hidden></div>
+<div id="pads" aria-label="Frets"></div>
+<button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
 <div id="timing" hidden><span>Early <b id="shareEarly">–</b></span><div><div id="timingLine"><i id="timingMark"></i></div>On time <b id="shareOnTime">–</b></div><span>Late <b id="shareLate">–</b></span></div>
 <div id="tune" hidden>
   <h2 id="tuneTitle"></h2><p id="tuneText" role="status"></p>
@@ -100,30 +131,31 @@
 {
   "imports": {
     "./src/audio.js": "./src/audio.js?v=1124022709",
-    "./src/blocks.js": "./src/blocks.js?v=f4c60917cf",
+    "./src/blocks.js": "./src/blocks.js?v=c4cad20fbf",
     "./src/blurbs.js": "./src/blurbs.js?v=0737d1ac2b",
     "./src/chart.js": "./src/chart.js?v=ee192f8f65",
     "./src/constellation.js": "./src/constellation.js?v=4ba1405236",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
-    "./src/engine.js": "./src/engine.js?v=8b075fd01a",
-    "./src/input.js": "./src/input.js?v=5a17e64cd2",
-    "./src/lead.js": "./src/lead.js?v=cf492b9f86",
+    "./src/engine.js": "./src/engine.js?v=eb8f4f7dfb",
+    "./src/input.js": "./src/input.js?v=5b95632c60",
+    "./src/lead.js": "./src/lead.js?v=d8216a3099",
     "./src/library.js": "./src/library.js?v=62064622b7",
     "./src/listen.js": "./src/listen.js?v=94ec934f63",
-    "./src/main.js": "./src/main.js?v=1cddfe841a",
+    "./src/main.js": "./src/main.js?v=3e1c1aca6e",
     "./src/mapping.js": "./src/mapping.js?v=ceefd56902",
     "./src/modifiers.js": "./src/modifiers.js?v=d6cf9eca59",
     "./src/notation.js": "./src/notation.js?v=16e700ffb8",
     "./src/orbit.js": "./src/orbit.js?v=aff74d45c8",
     "./src/phrases.js": "./src/phrases.js?v=2d461a185f",
     "./src/pile.js": "./src/pile.js?v=166e20c3af",
-    "./src/render.js": "./src/render.js?v=4aac62e6d3",
+    "./src/render.js": "./src/render.js?v=3c25141e26",
     "./src/road.js": "./src/road.js?v=c4d6364a6e",
     "./src/saved.js": "./src/saved.js?v=3193ad041a",
     "./src/scores.js": "./src/scores.js?v=0de2a11239",
-    "./src/sheet.js": "./src/sheet.js?v=c158cf2ace",
+    "./src/sheet.js": "./src/sheet.js?v=5c94166ae0",
     "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",
     "./src/telemetry.js": "./src/telemetry.js?v=7c7997858e",
+    "./src/touch.js": "./src/touch.js?v=7c407c7412",
     "./src/tune.js": "./src/tune.js?v=5c2f448cbf",
     "./src/views.js": "./src/views.js?v=05359ad4c8"
   }

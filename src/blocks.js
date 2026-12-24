@@ -62,7 +62,7 @@ export class Blocks extends Renderer {
   }
 
   resize() {
-    this.fit(TOP, BOTTOM, 6.6);
+    this.fit(TOP, BOTTOM, this.fill ? 5.5 : 6.6);
     this.ahead = (this.camera.top + HEIGHT) / this.speed;
   }
 

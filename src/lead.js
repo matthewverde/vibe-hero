@@ -6,7 +6,7 @@
 // Times given to this engine keep running while the music waits, so a late note's time minus
 // its place in the song is exactly how long the player took too long. After a note that was
 // far off, on.hit tells the game to move the song to that note, and time continues from there.
-import { Engine, WINDOW, PERFECT } from './engine.js';
+import { Engine, WINDOW, PERFECT, TOGETHER } from './engine.js';
 
 export const FLOW = WINDOW;                // seconds a note can be off without interrupting the music
 export const FAR = 0.25;                   // seconds; further off than this is a clear mistake
@@ -125,6 +125,24 @@ export class LeadEngine extends Engine {
     if (this.fits(n.mask) && (!extra || n.time - t <= FLOW)) return this.#play(n, t, 'strum');
     if (extra) { this.freeStrumUntil = -1; return; }
     this.#play(n, t, 'wrong');
+  }
+
+  // A tap on a touchscreen: see engine.js.
+  tap(held, pressed, t) {
+    const fresh = this.freshTaps(held, pressed, t), { next, fixable } = this;
+    this.setFrets(held, t);
+    if (this.next > next || (fixable && !this.fixable)) return;
+    if (!this.rules.frets) return this.strum(t);
+    this.slip = null;                                    // this tap is judged here instead
+    const n = this.notes[this.next];
+    if (!n || t < this.from || n.time - t > EARLIEST) return;
+    if (!n.mask) n.tapped = pressed;
+    if (!n.mask || this.fits(n.mask) || this.fits(n.mask, fresh)) return this.#play(n, t, 'strum');
+    // Part of a chord: the other fingers may be about to land.
+    if ((fresh & ~n.mask) === 0) { this.slip = { at: t, sure: t + TOGETHER }; return; }
+    this.frets = fresh;                                  // sounds like what was tapped, not what was still held
+    this.#play(n, t, 'wrong');
+    this.frets = held;
   }
 
   update(t) {

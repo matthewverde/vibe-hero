@@ -11,6 +11,8 @@ const SUSTAIN_POINTS = 50;          // per second
 const WHAMMY_MOVE = 0.2;            // how far the bar must move (0-1) to count, so tiny trembles don't
 const WHAMMY_LASTS = 0.3;           // seconds each movement keeps counting
 
+export const TOGETHER = 0.08;       // seconds between fingers that tap a chord on a touchscreen
+
 const count = m => { let n = 0; for (; m; m &= m - 1) n++; return n; };
 
 export function matches(held, mask) {
@@ -42,6 +44,8 @@ export class Engine {
     this.strumAt = null;            // a strum still waiting for the right frets
     this.freshFrets = false;        // frets changed since the last hit
     this.freeStrumUntil = -1;       // strumming a note already hit as a hammer-on is fine
+    this.tapAt = [];                // when each fret was last tapped on a touchscreen
+    this.strumWait = 0;             // how long the waiting strum may wait
     this.time = -Infinity;
   }
 
@@ -102,12 +106,49 @@ export class Engine {
     if (this.strumAt !== null) this.#overstrum(t);       // the previous strum never matched
     if (this.#tryHit(t)) return;
     if (t <= this.freeStrumUntil) { this.freeStrumUntil = -1; return; }
-    this.strumAt = t; this.strumFrets = this.frets;
+    this.strumAt = t; this.strumFrets = this.frets; this.strumWait = this.rules.strumLeniency;
+  }
+
+  // On a touchscreen one tap is a fret and a strum in one. held: all frets held now. pressed: the one just tapped.
+  tap(held, pressed, t) {
+    const fresh = this.freshTaps(held, pressed, t), hits = this.hits;
+    this.setFrets(held, t);                              // completes a chord, or plays a hammer-on
+    if (this.hits > hits) return;
+    if (!this.rules.frets) return this.strum(t);
+    // A finger still lifting from the last note doesn't count, and any fret plays an open note.
+    for (const frets of [held, fresh, 0]) {
+      this.frets = frets;
+      const hit = this.#tryHit(t);
+      this.frets = held;
+      if (!hit) continue;
+      this.strumAt = null;
+      if (frets === 0) for (const s of this.sustains) if (!s.mask) s.tapped = pressed;
+      return;
+    }
+    if (!this.rules.strums || this.strumAt !== null) return; // still waiting for the rest of a chord
+    this.strumAt = t; this.strumFrets = fresh; this.strumWait = TOGETHER;
+  }
+
+  // Lifting a finger from a touchscreen never plays anything.
+  lift(held, t) {
+    this.update(t);
+    this.frets = this.rules.frets ? held : 0;
+    this.freshFrets = false;
+  }
+
+  // The frets tapped just now, as one chord.
+  freshTaps(held, pressed, t) {
+    let fresh = 0;
+    for (let i = 0; i < 5; i++) {
+      if (pressed >> i & 1) this.tapAt[i] = t;
+      if (held >> i & 1 && t - (this.tapAt[i] ?? -Infinity) <= TOGETHER) fresh |= 1 << i;
+    }
+    return fresh;
   }
 
   update(t) {
     const dt = Math.max(0, Math.min(t - this.time, 1));
-    if (this.strumAt !== null && t > this.strumAt + this.rules.strumLeniency) this.#overstrum(t);
+    if (this.strumAt !== null && t > this.strumAt + this.strumWait) this.#overstrum(t);
     let n;
     while ((n = this.notes[this.next]) && n.time < t - this.rules.window) this.#miss(n, t);
     // Frets already in place for a hammer-on: take it as the note arrives.
@@ -119,7 +160,7 @@ export class Engine {
   // Follows held notes: whether they're still held, and their points.
   sustain(t) {
     this.sustains = this.sustains.filter(s => {
-      const ok = s.mask ? (this.frets & s.mask) === s.mask : this.frets === 0;
+      const ok = s.mask ? (this.frets & s.mask) === s.mask : s.tapped ? (this.frets & s.tapped) !== 0 : this.frets === 0;
       if (!ok) { s.sustaining = false; return false; }
       const from = Math.max(s.held, 0), to = Math.min(s.len, Math.max(0, t - s.time));
       if (to > from) {

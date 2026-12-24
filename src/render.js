@@ -33,6 +33,7 @@ export class Renderer {
   tail = 0.18;               // width of a held note's tail
   joinChords = false;        // draw a chord as one piece
   hideMissed = false;        // the view draws missed notes itself
+  fill = false;              // with touch frets below the picture: line the lanes up with them if possible
   hud = '';                  // where the score goes: '' (left), 'middle' or 'top'
 
   // slices: how many pieces long shapes are cut into, so that they can bend.
@@ -137,20 +138,29 @@ export class Renderer {
 
   dispose() { removeEventListener('resize', this.onResize); this.gl.dispose(); this.gl.forceContextLoss(); }
 
+  // The size on the page: smaller than the window when there are touch frets below it.
+  get size() { const c = this.gl.domElement; return [c.clientWidth || innerWidth, c.clientHeight || innerHeight]; }
+
   resize() {
+    const [width, height] = this.size;
     this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.gl.setSize(innerWidth, innerHeight, false);
-    this.camera.aspect = innerWidth / innerHeight;
+    this.gl.setSize(width, height, false);
+    this.camera.aspect = width / height;
     // Keep the whole highway in view on narrow windows.
     this.camera.fov = Math.min(95, this.fov * Math.max(1, 1.15 / this.camera.aspect));
+    if (this.fill && this.camera.aspect < 1) {          // five lanes exactly as wide as the screen, where the frets are
+      const away = -this.camera.position.dot(this.camera.getWorldDirection(new THREE.Vector3()));
+      this.camera.fov = Math.max(this.fov, 2 * Math.atan(2.5 * 1.1 / (away * this.camera.aspect)) * 180 / Math.PI);
+    }
     this.camera.updateProjectionMatrix();
   }
 
   // For views seen from straight above: units shown above and below the frets, and at least how many across.
   fit(up, down, across) {
+    const [width, height] = this.size;
     this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.gl.setSize(innerWidth, innerHeight, false);
-    const c = this.camera, aspect = innerWidth / innerHeight, scale = Math.max(1, across / (aspect * (up + down)));
+    this.gl.setSize(width, height, false);
+    const c = this.camera, aspect = width / height, scale = Math.max(1, across / (aspect * (up + down)));
     c.top = up * scale; c.bottom = -down * scale;
     c.right = aspect * (c.top - c.bottom) / 2; c.left = -c.right;
     c.updateProjectionMatrix();

@@ -43,6 +43,9 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   up to 70 ms off don't interrupt the music, or it would stutter. Strums over 0.75 s early are ignored, because
   jumping further felt awkward. There's no failing yet, on purpose. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
   or count down to a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
+- Touchscreens (`src/touch.js`): a tap is a fret and a strum in one, judged by `tap` and `lift` in the engines. Fingers of a chord may land
+  up to 80 ms apart, a finger still lifting from the last note is ignored, and lifting plays nothing. The pads show when the last
+  thing used was a finger, and the picture shrinks to fit above them (use `size` in views, not the window's). Upright, lanes line up with the pads.
 - Modifiers (`src/modifiers.js`) change the notes and pass rules to the engine, in both modes. They last for the session
   (sessionStorage), and their high scores are separate (`Expert + No strumming`), as an easier run shouldn't beat a normal one.
   With "No strumming", views draw no hammer-on lines (`plain`): every note would have one, and repeated notes would look held.
@@ -58,4 +61,4 @@ step and no npm dependencies. See `README.md` for what each file does and for th
 
 ## Not tested yet
 
-A real Mac, and real guitars other than the Pico one (such as CRKD).
+A real phone or tablet (only emulated), a real Mac, and real guitars other than the Pico one (such as CRKD).

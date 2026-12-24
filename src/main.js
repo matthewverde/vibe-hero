@@ -12,6 +12,7 @@ import { demoSong } from './demo.js';
 import { Telemetry, local } from './telemetry.js';
 import { Scores } from './scores.js';
 import { MODIFIERS, Modifiers } from './modifiers.js';
+import { Pads } from './touch.js';
 import { BLURBS, SHOWN_FOR, shuffled } from './blurbs.js';
 import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js';
 
@@ -30,6 +31,7 @@ let game = null;      // { engine, player, song, pick, diff, label: diff and mod
 let lead = false;     // whether "You lead" was chosen, where the song waits for the player
 let screen = 'main';  // main | songs | difficulty | modifiers | loading | playing | paused | results | tuning | asking | settings | timing | buttons | choosing | remove
 let rows = [], cursor = 0, quietUntil = 0, goBack = null;
+let touching = false; // whether the player is using a touchscreen: the last thing used decides
 
 // Milliseconds that make up for delays in the player's setup. `offset` holds back the
 // timing of strums, `look` holds back the picture. Both are relative to the sound.
@@ -52,6 +54,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('timing').hidden = name !== 'playing';
   $('count').hidden = true;                           // drawCount shows it
+  showPads();
   $('title').textContent = title;
   $('note').textContent = note;
   $('list').replaceChildren(...items.map((item, i) => {
@@ -69,7 +72,7 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
       step.textContent = text; step.ariaLabel = `${item.label}: ${name}`; step.onclick = () => item.adjust(by);
       by < 0 ? b.lastChild.before(step) : b.append(step);
     }
-    if (item.go) b.onclick = () => { cursor = i; item.go(); };
+    if (item.go) b.onclick = () => { if (touching && performance.now() < quietUntil) return; cursor = i; item.go(); };
     b.onfocus = () => { cursor = i; mark(false); };
     return b;
   }));
@@ -78,6 +81,21 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
   $('stats').hidden = name !== 'results';
   $('panel').classList.toggle('wide', name === 'results');
   mark();
+}
+
+// The touch frets take the bottom of the screen, and the picture gets what's left.
+function showPads() {
+  const on = touching && ['playing', 'paused', 'tuning'].includes(screen);
+  if (document.body.classList.contains('pads') === on) return;
+  document.body.classList.toggle('pads', on);
+  view.fill = on;
+  view.resize();
+}
+function useTouch(on) {
+  if (touching === on) return;
+  touching = on;
+  document.body.classList.toggle('touch', on);
+  showPads();
 }
 
 function mark(scroll = true) {
@@ -363,21 +381,23 @@ const state = () => {
     audio: game.player.clockInfo };
 };
 
-// Browsers block sound until a click or key press; guitar buttons don't count.
+// Browsers block sound until a click or key press; guitar buttons don't count. For fingers, it's when they lift.
+const WAKES = ['pointerdown', 'pointerup', 'click', 'keydown'];
+addEventListener('click', () => ctx.resume(), { once: true });
 async function soundOn() {
   ctx.resume();
   await new Promise(r => setTimeout(r, 150));
   if (ctx.state === 'running') return;
-  show('loading', 'Click or press any key', [], 'Your browser needs this once before it can play sound.');
+  show('loading', touching ? 'Tap the screen' : 'Click or press any key', [], 'Your browser needs this once before it can play sound.');
   await new Promise(done => {
     const wake = () => ctx.resume();
     const check = () => {
       if (ctx.state !== 'running') return;
-      removeEventListener('pointerdown', wake); removeEventListener('keydown', wake);
+      for (const type of WAKES) removeEventListener(type, wake);
       ctx.removeEventListener('statechange', check);
       done();
     };
-    addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+    for (const type of WAKES) addEventListener(type, wake);
     ctx.addEventListener('statechange', check);
     check();
   });
@@ -462,7 +482,8 @@ function drawTuner() {
     picture: "The sound is off. Strum as each note reaches its fret on screen. You don't need the frets. It stops by itself.",
     live: 'Do the notes reach the frets on screen exactly when you hear them?',
   }[t.view];
-  $('tuneHelp').textContent = live ? 'Blue (F): notes sooner. Orange (G): notes later. Plus (Esc): done.' : 'Plus (Esc): cancel.';
+  if (touching) for (const id of ['tuneTitle', 'tuneText']) $(id).textContent = $(id).textContent.replace('strum to', 'tap to').replace('Strum', 'Tap').replace("You don't need the frets.", 'Any fret will do.');
+  $('tuneHelp').textContent = touching ? live ? 'Blue: notes sooner. Orange: notes later. Pause button: done.' : 'Pause button: cancel.' : live ? 'Blue (F): notes sooner. Orange (G): notes later. Plus (Esc): done.' : 'Plus (Esc): cancel.';
   $('tuneBar').hidden = live; $('tuneBar').value = t.progress;
   $('tuneLive').hidden = !live;
   $('tuneLook').textContent = signed(t.look);
@@ -550,6 +571,7 @@ function drawStats(e, stats = STATS) {
 
 function results() {
   const e = game.engine;
+  if (touching) quietUntil = performance.now() + 700;   // the player may still be tapping
   endRecording(true);
   game.player.stop();
   if (game.lead) return leadResults(e);
@@ -566,6 +588,7 @@ function results() {
 }
 
 const input = new Input(mapping, button => {
+  useTouch(false);
   if (screen === 'tuning') return tuneButton(button);
   if (screen === 'playing') {
     if (button === 5 || button === 6) game.engine.strum(now());
@@ -589,7 +612,17 @@ position => {
   if (screen !== 'playing') return;
   game.engine.setWhammy(position, now());
   telemetry.add('whammy', now(), { position });
-}, offerSetUp);
+}, offerSetUp,
+(held, pressed, ago) => {
+  if (screen === 'tuning' && pressed) return tuneButton(game.tuner.view === 'live' && pressed >= 8 ? pressed === 8 ? 3 : 4 : 6);
+  if (screen !== 'playing') return;
+  const t = now() - ago / 1000;
+  pressed ? game.engine.tap(held, pressed, t) : game.engine.lift(held, t);
+});
+const pads = new Pads($('pads'), (...touch) => input.touch(...touch));
+addEventListener('blur', () => { pads.clear(); input.touches = 0; });
+addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
+$('pause').onclick = () => { $('pause').blur(); screen === 'tuning' ? tuneButton(8) : pause(); };
 
 // Enter strums during a song, but in menus it selects the highlighted row. This runs before Input sees the key.
 addEventListener('keydown', e => {
@@ -688,7 +721,7 @@ function frame(ms) {
 
   // In menus and while paused nothing moves, so only draw for a moment after a change.
   const moving = screen === 'playing' || screen === 'tuning';
-  const looks = [screen, input.buttons & 31, innerWidth, innerHeight, devicePixelRatio].join();
+  const looks = [screen, input.buttons & 31, innerWidth, innerHeight, devicePixelRatio, touching].join();
   if (looks !== scene) { scene = looks; settled = ms + 500; }
   if (!moving && ms > settled) return;
 
@@ -719,6 +752,7 @@ if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json())
     scores.add(r.song, r.difficulty, r.totalNotes, { score: r.score, percent: Math.floor(r.hitPercent), streak: r.bestStreak, date: +new Date(y, mo - 1, d, h, mi, s) });
   }
 }).catch(() => {});
+useTouch(matchMedia('(pointer: coarse)').matches);
 mainMenu();
 requestAnimationFrame(frame);
 readSaved().then(() => { listSongs(); if (screen === 'songs') songMenu(); if (screen === 'settings') settings(cursor); }).catch(() => {});

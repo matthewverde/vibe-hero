@@ -124,7 +124,7 @@ export class Sheet extends Renderer {
 
   // Gives a sheet a new picture. draw gets a canvas measured in units, with 0,0 at its top left.
   #picture(mesh, x, z, width, height, draw) {
-    const scale = this.gl.getPixelRatio() * innerHeight / (this.camera.top - this.camera.bottom);
+    const scale = this.gl.getPixelRatio() * this.size[1] / (this.camera.top - this.camera.bottom);
     const w = Math.min(4096, Math.ceil(width * scale)), h = Math.ceil(height * scale), old = mesh.material.map;
     const canvas = old?.image.width === w && old.image.height === h ? old.image : Object.assign(document.createElement('canvas'), { width: w, height: h });
     const g = canvas.getContext('2d');

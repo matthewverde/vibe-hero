@@ -5,7 +5,8 @@ const STEP = 0.004; // seconds, how often the game itself updates the rules
 
 // recording = what serve.py returns for /debug/recording
 export function replay({ info, inputs, whammy = [], end }, { rules, shift = 0, until = end, on } = {}) {
-  const engine = new Engine(info.notes.map(([time, mask, kind, len]) => ({ time, mask, kind, len })), on, rules);
+  const { strums = true, frets = true } = info.rules ?? {};   // modifiers are part of the run
+  const engine = new Engine(info.notes.map(([time, mask, kind, len]) => ({ time, mask, kind, len })), on, { strums, frets, ...rules });
   const held = { guitar: info.frets ?? 0, keyboard: 0 };
   let last = Math.min(-3, inputs[0]?.song ?? 0), buttons = held.guitar;
   engine.setFrets(buttons & 31, last);

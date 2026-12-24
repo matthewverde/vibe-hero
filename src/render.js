@@ -229,7 +229,7 @@ export class Renderer {
         if (n.time + n.len < t - BEHIND) continue;
         const dead = n.state === 'missed' || (n.state === 'hit' && !n.sustaining);
         const lanes = lanesOf(n), skip = n.state === 'waiting' && engine.canSkipStrum(n);
-        if (skip && n.index > 0) this.#link(engine.notes[n.index - 1], n, z);
+        if (skip && !n.plain && n.index > 0) this.#link(engine.notes[n.index - 1], n, z);
         if (this.joinChords && lanes.length > 1 && n.state === 'waiting') {
           const m = bar.take();
           m.material = this.join;

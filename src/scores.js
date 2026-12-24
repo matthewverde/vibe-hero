@@ -16,11 +16,14 @@ export class Scores {
   list(song, difficulty, notes) { return this.all[key(song, difficulty, notes)] ?? []; }
 
   // The highest score for a song on any difficulty: { score, difficulty }, or null.
-  best(song) {
+  // modifiers: their names, as they follow the difficulty after a plus. Others don't count.
+  best(song, modifiers = '') {
     let top = null;
     for (const [k, [first]] of Object.entries(this.all)) {
       const [, name, difficulty] = k.match(/^(.*)\|(.*)\|\d+$/s) ?? [];
-      if (name === song && first && !(top?.score >= first.score)) top = { score: first.score, difficulty };
+      if (name !== song || !first || top?.score >= first.score) continue;
+      const [level, extra = ''] = difficulty.split(' + ');
+      if (extra === modifiers) top = { score: first.score, difficulty: level };
     }
     return top;
   }

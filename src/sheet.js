@@ -207,7 +207,7 @@ export class Sheet extends Renderer {
         }
         if (i.dot) for (const lane of lanes(i)) { g.fillStyle = INK; g.beginPath(); g.arc(i.x + 0.5 * size, y(lane) - 0.17, 0.075, 0, 7); g.fill(); }
         // A curve joins a held note to its continuation, or a note to a hammer-on, which needs no strum.
-        if (before && (tie || n.kind !== 'strum')) {
+        if (before && (tie || (n.kind !== 'strum' && !n.plain))) {
           const under = stemOf(i).up, a = under ? y(low(before)) + 0.32 : y(top(before)) - 0.32, b = under ? y(low(i)) + 0.32 : y(top(i)) - 0.32;
           const x1 = before.x + 0.08, x2 = i.x - 0.08, bow = (under ? 1 : -1) * Math.min(0.5, 0.2 + (x2 - x1) * 0.12);
           g.strokeStyle = tie ? INK : '#ffffff'; g.lineWidth = 0.05;

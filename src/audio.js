@@ -33,6 +33,7 @@ export class Player {
   // the clock is right from this very moment. A short fade hides the cut.
   jump(time, guitarOn = true) {
     this.guitarOn = guitarOn;
+    this.#noTicks();
     this.now();                            // brings the delay up to date
     for (const g of Object.values(this.gains)) { g.cancelScheduledValues(ctx.currentTime); g.setTargetAtTime(0, ctx.currentTime, 0.003); }
     for (const n of this.nodes) n.stop(ctx.currentTime + 0.03);
@@ -40,6 +41,17 @@ export class Player {
     this.smooth = null;
     this.#start(0.006);
   }
+
+  // Ticks at these chart times, the first one higher. Moving to another place cancels them.
+  tick(times) {
+    this.ticks = times.map((time, i) => {
+      const at = this.zero + time, o = new OscillatorNode(ctx, { type: 'triangle', frequency: i ? 1100 : 1650 }), g = new GainNode(ctx, { gain: 0 });
+      g.gain.setValueAtTime(0.7, at); g.gain.setTargetAtTime(0, at + 0.012, 0.018);
+      o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.2);
+      return o;
+    });
+  }
+  #noTicks() { for (const o of this.ticks ?? []) o.stop(); this.ticks = null; }
 
   get hasGuitar() { return !!this.stems.guitar && Object.keys(this.stems).length > 1; }
   #level(name) { return name === 'guitar' && this.hasGuitar && !this.guitarOn ? 0 : 0.8; }
@@ -117,5 +129,5 @@ export class Player {
     this.wobble.delayTime.setTargetAtTime(amount * 0.009, ctx.currentTime, 0.04);
   }
 
-  stop() { this.giveBack(); for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }
+  stop() { this.giveBack(); this.#noTicks(); for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }
 }

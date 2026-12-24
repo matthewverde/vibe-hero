@@ -1,8 +1,8 @@
-"""MCP server (stdio) that lets an AI assistant inspect the locally running game.
+"""MCP server (stdio) that lets an AI assistant inspect the locally running game, and make songs for it.
 
 Recorded songs come from serve.py at 127.0.0.1:8123, so start the game first (play.bat).
 Replays and song checks also need Node. Screenshots need Edge or Chrome.
-No packages needed.
+Making songs needs Song Maker, see song_maker.py. Nothing else needs any packages.
 """
 import base64
 import json
@@ -18,7 +18,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools import guitar  # noqa: E402
+from tools import guitar, song_maker  # noqa: E402
 from tools.check_song import Problem, check, node  # noqa: E402
 
 GAME = os.environ.get("VIBE_HERO_URL", "http://127.0.0.1:8123")
@@ -112,7 +112,15 @@ TOOLS = {   # name: (query for serve.py, or a function; description; arguments; 
                      {"seconds": {"type": "number", "minimum": 1, "maximum": 20, "description": "How long to watch (default 5)"}}),
     "check_song": (lambda args: check(args["path"]), "Whether a downloaded song looks safe and playable: a Windows Defender scan, anything inside that doesn't belong, difficulties and note counts, and whether every note can be hit. Only reads the file.",
                    {"path": {"type": "string", "description": "Full path to a .sng file, or a folder holding one song"}}, ["path"]),
+    "make_song": (song_maker.make, "Makes a playable .sng song, with notes for every difficulty, from a music file or a YouTube link. Takes about 10 seconds. Saves it in Song Maker's songs folder, and never replaces a file.",
+                  {"source": {"type": "string", "description": "Full path to a sound or video file, or a link to one YouTube video of up to 15 minutes"},
+                   "guitar": {"type": "string", "description": "Full path to a recording of only the guitar, if there is one. The source must then be everything else. Gives better notes."},
+                   "name": {"type": "string", "description": "The song's title, if the one from the file or video isn't right"},
+                   "artist": {"type": "string", "description": "Who made it, likewise"}}, ["source"]),
+    "download_audio": (song_maker.download, "Saves only the sound of a YouTube video as an mp3, in Song Maker's downloads folder. Not needed before make_song, which takes links itself.",
+                       {"link": {"type": "string", "description": "Link to one YouTube video of up to 15 minutes"}}, ["link"]),
 }
+WRITES = {"make_song", "download_audio"}   # these save files; all others only look
 
 
 def call(name, args):
@@ -133,12 +141,12 @@ def call(name, args):
 def handle(method, params):
     if method == "initialize":
         return {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
-                "serverInfo": {"name": "vibe-hero", "version": "2.0.0"}}
+                "serverInfo": {"name": "vibe-hero", "version": "2.1.0"}}
     if method == "ping":
         return {}
     if method == "tools/list":
         return {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r[0] if r else []},
-                           "annotations": {"readOnlyHint": True}} for n, (_, d, p, *r) in TOOLS.items()]}
+                           "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True} if n in WRITES else {"readOnlyHint": True}} for n, (_, d, p, *r) in TOOLS.items()]}
     if method == "tools/call" and params.get("name") in TOOLS:
         return call(params["name"], params.get("arguments") or {})
     return None

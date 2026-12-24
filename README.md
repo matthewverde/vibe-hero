@@ -31,7 +31,8 @@ keyboard), so the two can be compared. Songs with at least 10 notes played are s
 `runs/`, which Git ignores; delete files there to forget them. The public site records nothing.
 
 `tools/mcp_server.py` offers this to an assistant over MCP. Claude Code finds it through
-`.mcp.json` when started in this folder.
+`.mcp.json` when started in this folder. The last two tools need Song Maker, a separate project, in a folder
+called `song-maker` next to this one (or set `SONG_MAKER` to where it is).
 
 | Tool | Answers |
 |---|---|
@@ -43,6 +44,8 @@ keyboard), so the two can be compared. Songs with at least 10 notes played are s
 | `game_status` | What's happening right now? |
 | `performance` | Did it stutter, and was the computer busy? |
 | `guitar_check` | Is the guitar getting through? |
+| `make_song` | Can you make a song from this file or YouTube link? |
+| `download_audio` | Can you save the sound of this video? |
 | `check_song` | Is this download safe and playable? |
 | `compare_inputs`, `input_log`, `timing_test` | Is input being lost or delayed? |
 
@@ -57,6 +60,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 |---|---|
 | `src/engine.js` | Game rules: hits, misses, hammer-ons, sustains, score |
 | `src/lead.js` | The rules of "You lead", where the song waits for the player |
+| `src/modifiers.js` | Optional twists picked before a song, such as "No strumming" |
 | `src/notation.js`, `sheet.js` | Writes a chart as sheet music, and draws it for "You lead" |
 | `src/chart.js` | Reads `.chart`, `.mid` and `song.ini` |
 | `src/sng.js` | Unpacks `.sng` files |

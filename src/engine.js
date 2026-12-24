@@ -4,6 +4,7 @@ export const RULES = {
   window: WINDOW,
   strumLeniency: 0.05,              // strum may come slightly before the frets
   hammerOnsNeedStreak: true,        // after a mistake, the next note must be strummed
+  strums: true, frets: true,        // false: that part of the guitar does nothing (see modifiers.js)
   whammyBonus: 0.25,                // extra share of a held note's points while the whammy bar is moving
 };
 const SUSTAIN_POINTS = 50;          // per second
@@ -74,12 +75,13 @@ export class Engine {
 
   setFrets(mask, t) {
     this.update(t);
+    if (!this.rules.frets) mask = 0;
     if (mask === this.frets) return;
     this.frets = mask;
     this.freshFrets = true;
     if (this.strumAt !== null && this.#tryHit(t)) { this.strumAt = null; return; }
     const n = this.notes[this.next];
-    if (n && Math.abs(n.time - t) <= this.rules.window) this.#tryLegato(n, t);
+    if (n && Math.abs(n.time - t) <= this.rules.window) this.#tryLegato(n, t, !this.rules.strums);
   }
 
   // Only moving the bar counts, not keeping it pressed.
@@ -96,6 +98,7 @@ export class Engine {
 
   strum(t) {
     this.update(t);
+    if (!this.rules.strums) return;
     if (this.strumAt !== null) this.#overstrum(t);       // the previous strum never matched
     if (this.#tryHit(t)) return;
     if (t <= this.freeStrumUntil) { this.freeStrumUntil = -1; return; }
@@ -141,10 +144,11 @@ export class Engine {
     return n.kind === 'tap' || (n.kind === 'hopo' && (!this.rules.hammerOnsNeedStreak || n.index > this.next || this.streak > 0));
   }
 
-  #tryLegato(n, t) {
+  // timed: without strums, moving the frets is what shows the player's timing.
+  #tryLegato(n, t, timed = false) {
     if (!this.fits(n.mask)) return;
     if (!this.canSkipStrum(n)) { if (n.kind === 'hopo') tried(n, 'unstrummed'); return; }
-    this.#hit(n, t, 'legato');
+    this.#hit(n, t, 'legato', timed);
     this.freeStrumUntil = Math.max(t, n.time) + this.rules.window; // the note's whole window, even if fretted early
   }
 
@@ -158,7 +162,7 @@ export class Engine {
     return false;
   }
 
-  #hit(n, t, how) {
+  #hit(n, t, how, timed = how === 'strum') {
     this.next++;
     n.state = 'hit';
     this.hits++;
@@ -166,7 +170,7 @@ export class Engine {
     this.score += 50 * Math.max(1, count(n.mask)) * this.multiplier;
     this.freshFrets = false;
     this.freeStrumUntil = -1;
-    if (how === 'strum') { n.error = t - n.time; this.errors.push(n.error); }
+    if (timed) { n.error = t - n.time; this.errors.push(n.error); }
     if (n.len) { n.sustaining = true; this.sustains.push(n); }
     this.on.hit?.(n, t, how);
   }

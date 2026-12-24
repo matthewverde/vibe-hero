@@ -339,6 +339,8 @@ class Recorder:
     def _explain(self, run, index):
         """Judge a missed note using the Windows log when there is one, else the game's own."""
         t, mask, kind = run.info["notes"][index][:3]
+        rules = run.info.get("rules") or {}
+        usable = FRETS if rules.get("frets", True) else 0     # with "Only strumming", frets do nothing
         out = {"note": index, "songTime": round(t, 3), "needed": fret_names(mask), "kind": kind}
         driver = bool(run.driver)
         strums, before = [], run.driver_start or 0
@@ -347,12 +349,15 @@ class Recorder:
             if now & ~before & STRUM:
                 off = (run.song_time(at) - t) * 1000
                 if abs(off) <= 200:
-                    strums.append((off, now & FRETS, at))
+                    strums.append((off, now & usable, at))
             before = now
         out["judgedFrom"] = "windows" if driver else "game"
         out["strums"] = [{"offsetMs": round(o), "held": fret_names(h)} for o, h, _ in strums]
         good = [s for s in strums if abs(s[0]) <= WINDOW and fits(s[1], mask)]
-        if good:
+        if not rules.get("strums", True):
+            near = any(abs((run.song_time(at) - t) * 1000) <= WINDOW and fits(now & FRETS, mask) for at, now in log)
+            out["reason"] = "the right frets were already down and weren't pressed anew" if near else "the frets weren't pressed near the note (no strumming)"
+        elif good:
             seen = [(e["song"] - t) * 1000 for e in run.of("input") if e["now"] & ~e["was"] & STRUM and abs(e["at"] - good[0][2]) < 30]
             if not seen:
                 out["reason"] = "pressed on the guitar, but the game never saw it"

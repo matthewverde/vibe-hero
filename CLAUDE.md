@@ -39,10 +39,13 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   fields, and don't call `#private` methods from it (neither exists yet, and it crashes).
 - Rolling road: it never bends near the frets, and no hill may hide notes (`tests/views.test.js`).
 - "You lead" (`src/lead.js`) is a separate mode: the song waits until something is strummed. Timing is scored, and
-  wrong frets count half but still move the song on (the player's wish: a wrong note beats no note). Notes
-  up to 70 ms off don't interrupt the music, or it would stutter. It has no failing or limits on purpose, to
-  try the feel first. It always shows still sheet music (`sheet.js`): nothing may approach or count down to
-  a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
+  wrong frets count half but still move the song on (the player's wish: a wrong note beats no note). So do failed hammer-ons. Notes
+  up to 70 ms off don't interrupt the music, or it would stutter. Strums over 0.75 s early are ignored, because
+  jumping further felt awkward. There's no failing yet, on purpose. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
+  or count down to a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
+- Modifiers (`src/modifiers.js`) change the notes and pass rules to the engine, in both modes. They last for the session
+  (sessionStorage), and their high scores are separate (`Expert + No strumming`), as an easier run shouldn't beat a normal one.
+  With "No strumming", views draw no hammer-on lines (`plain`): every note would have one, and repeated notes would look held.
 - Hammer-on lines between notes are thin and coloured. Brighter or thicker ones were distracting, or
   looked like held notes.
 - The timing meter shows shares of the last 30 notes, not seconds, because note density varies.

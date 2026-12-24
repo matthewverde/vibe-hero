@@ -6,6 +6,21 @@
 // Audio position for chart time t is t + audioShift.
 export const DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Expert'];
 
+// An even simpler version of a song's Easy notes: only single green and red ones, all strummed.
+// Green and red stay as they are. Anything else (yellow, mostly) becomes whichever of the two
+// keeps the tune's movement: the same fret when a note repeats, the other one when it changes.
+export const SUPER_EASY = 'Super Easy';
+export function superEasy(notes) {
+  const GREEN = 1, RED = 2, simple = m => m === GREEN || m === RED;
+  let was = null, now = null;
+  return notes.map((n, i) => {
+    if (simple(n.mask)) now = n.mask;
+    else if (n.mask !== was) now = (now ?? (simple(notes[i + 1]?.mask) ? notes[i + 1].mask : GREEN)) === GREEN ? RED : GREEN;
+    was = n.mask;
+    return { ...n, mask: now, kind: 'strum' };
+  });
+}
+
 export function decodeText(buffer) {
   const b = new Uint8Array(buffer);
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);

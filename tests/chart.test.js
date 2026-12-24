@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChart, parseMidi, parseIni } from '../src/chart.js';
+import { parseChart, parseMidi, parseIni, superEasy } from '../src/chart.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
 
@@ -77,4 +77,17 @@ test('musical positions, time signatures and speeds are kept, for sheet music', 
   assert.deepEqual(s.tracks.Expert.map(n => [n.pos, n.hold]), [[0.5, 0], [3, 1.5]]);
   assert.deepEqual(s.signatures, [{ pos: 0, num: 3, den: 4 }, { pos: 3, num: 6, den: 8 }]);
   assert.deepEqual(s.tempos, [{ pos: 0, bpm: 120 }, { pos: 3, bpm: 90 }]);
+});
+
+test('Super Easy has only green and red, and moves when the tune does', () => {
+  const easy = masks => superEasy(masks.map((mask, i) => ({ time: i, len: 1, mask, kind: 'hopo' })));
+  const masks = list => easy(list).map(n => n.mask);
+  assert.deepEqual(masks([1, 2, 1, 1]), [1, 2, 1, 1]);        // green and red stay
+  assert.deepEqual(masks([1, 4, 4, 2]), [1, 2, 2, 2]);        // yellow after green is red, and repeats stay put
+  assert.deepEqual(masks([2, 4, 1]), [2, 1, 1]);
+  assert.deepEqual(masks([4, 2, 4]), [1, 2, 1]);
+  assert.deepEqual(masks([4, 1]), [2, 1]);
+  assert.deepEqual(masks([4, 8, 16, 3, 0, 0]), [2, 1, 2, 1, 2, 2]); // other frets, chords and open notes too
+  assert.deepEqual(easy([4])[0], { time: 0, len: 1, mask: 2, kind: 'strum' });
+  assert.deepEqual(superEasy([]), []);
 });

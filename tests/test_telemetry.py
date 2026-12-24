@@ -67,7 +67,7 @@ class Tests(unittest.TestCase):
                              capture_output=True, text=True, timeout=20).stdout.splitlines()
         a, b, c = map(json.loads, out)
         self.assertEqual(a["result"]["serverInfo"]["name"], "vibe-hero")
-        self.assertEqual(len(b["result"]["tools"]), 13)
+        self.assertEqual(len(b["result"]["tools"]), 15)
         self.assertEqual(c["error"]["code"], -32601)
 
     def test_runs_survive_a_restart(self):

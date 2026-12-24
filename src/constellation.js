@@ -111,7 +111,7 @@ export class Constellation extends Renderer {
       if (appeared) {
         const gap = Math.min(before?.k === k ? X - before.X : 9, (engine.notes[n.index + 1]?.time - n.time || 9) * 2 * half / (phrases[k].end - phrases[k].start));
         const size = appeared * Math.max(0.55, Math.min(1, gap / 0.95)) * (n.state === 'hit' ? 0.75 : 1);
-        if (before?.k === k && n.time - before.n.time < 1.5) this.#line(before, n, X, z, skip, appeared);
+        if (before?.k === k && n.time - before.n.time < 1.5) this.#line(before, n, X, z, skip && !n.plain, appeared);
         for (const i of lanes) {
           const color = n.state === 'missed' ? DEAD : i === null ? OPEN : COLORS[i];
           if (i === null) {

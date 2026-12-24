@@ -26,7 +26,10 @@ export class Player {
   // Chart time being heard right now. The audio clock moves in steps, so it is
   // smoothed with the system clock and steered back towards the audio.
   now() {
-    const raw = ctx.currentTime - this.zero - (ctx.outputLatency || 0);
+    // The reported sound delay hops by several ms while playing, so follow it slowly.
+    const delay = ctx.outputLatency || 0;
+    this.delay = this.delay ? this.delay + (delay - this.delay) * 0.0005 : delay;
+    const raw = ctx.currentTime - this.zero - this.delay;
     const t = performance.now() / 1000;
     if (ctx.state !== 'running' || this.smooth === null) this.smooth = raw;
     else {

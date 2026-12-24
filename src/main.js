@@ -1,4 +1,4 @@
-import { Engine } from './engine.js';
+import { Engine, timingWord } from './engine.js';
 import { Input } from './input.js';
 import { Player, ctx } from './audio.js';
 import { Renderer } from './render.js';
@@ -36,6 +36,8 @@ function show(name, title, items, note = '') {
   $('menu').hidden = name === 'playing' || name === 'tuning';
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
+  $('timing').hidden = name !== 'playing';
+  $('timing').className = '';
   $('title').textContent = title;
   $('note').textContent = note;
   $('list').replaceChildren(...items.map((item, i) => {
@@ -85,15 +87,24 @@ async function play(pick, song, diff, stems) {
   if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
   const player = new Player(stems, song.audioShift);
   const engine = new Engine(song.tracks[diff], {
-    hit: (n, t, how) => { player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); },
+    hit: (n, t, how) => { player.guitar(true); view.flash(n.mask); telemetry.add('hit', null, { note: n.index, noteTime: t, how }); if (how === 'strum') showTiming(t - n.time); },
     miss: (n, t) => { player.guitar(false); telemetry.add('miss', null, { note: n.index, noteTime: t }); },
-    overstrum: t => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); },
+    overstrum: (t, error) => { player.guitar(false); telemetry.add('overstrum', null, { noteTime: t }); if (error !== null) showTiming(error); },
   });
   engine.setFrets(input.buttons & 31, -10);
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
   telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
     notes: engine.notes.map(n => [n.time, n.mask, n.kind, n.len]) });
+}
+
+// How early or late the last strum was. Shown briefly under the rings.
+let timingUntil = 0;
+function showTiming(error) {
+  const word = timingWord(error);
+  setText('timing', word);
+  $('timing').className = word === 'Right on time' ? 'good' : error < 0 ? 'early' : 'late';
+  timingUntil = performance.now() + 900;
 }
 
 const state = () => {
@@ -350,6 +361,7 @@ function frame(ms) {
     setText('score', Math.floor(e.score).toLocaleString());
     setText('streak', String(e.streak));
     setText('mult', e.multiplier + '×');
+    if (ms > timingUntil && $('timing').className) $('timing').className = '';
   }
 }
 globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };

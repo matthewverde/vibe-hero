@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Engine, matches } from '../src/engine.js';
+import { Engine, matches, timingWord } from '../src/engine.js';
 
 const N = (time, mask, kind = 'strum', len = 0) => ({ time, mask, kind, len });
 
@@ -82,4 +82,23 @@ test('fretting a hammer-on early leaves its whole window free to strum', () => {
   e.setFrets(1, 0.9); e.strum(1);
   e.setFrets(2, 1.44); e.strum(1.55); e.update(1.8);
   assert.equal(e.hits, 2); assert.equal(e.overstrums, 0);
+});
+
+test('timing words', () => {
+  const words = [-0.06, -0.03, -0.02, 0, 0.02, 0.03, 0.06].map(timingWord);
+  assert.deepEqual(words, ['Way early', 'Slightly early', 'Right on time', 'Right on time', 'Right on time', 'Late', 'Really late']);
+});
+
+test('a strum outside the window reports how far off it was, but only with the right frets', () => {
+  const strumAt = (at, frets) => {
+    let got = 'none';
+    const e = new Engine([N(1, 2)], { overstrum: (t, error) => { got = error; } });
+    e.setFrets(frets, 0.5); e.strum(at); e.setFrets(16, at + 0.02); // already moving to the next note
+    e.update(1.4);
+    return got;
+  };
+  assert.ok(Math.abs(strumAt(0.9, 2) + 0.1) < 1e-9);
+  assert.ok(Math.abs(strumAt(1.1, 2) - 0.1) < 1e-9);
+  assert.equal(strumAt(0.9, 4), null);
+  assert.equal(strumAt(0.6, 2), null);
 });

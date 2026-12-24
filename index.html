@@ -10,6 +10,10 @@
   #stage { position: fixed; inset: 0; width: 100%; height: 100%; }
   #hud { position: fixed; left: max(24px, calc(50% - 62vh)); bottom: 12vh; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
   #hud b { font-size: 38px; line-height: 1.1; } #hud span { color: #a4a7b3; margin-bottom: 12px; }
+  /* Early is blue, late is orange, on time is green; the words say it too. */
+  #timing { position: fixed; bottom: 1.5vh; left: 50%; transform: translateX(-50%); padding: 4px 20px; border-radius: 99px;
+    background: #101116e6; font-size: max(20px, 3.2vh); font-weight: 700; white-space: nowrap; opacity: 0; }
+  #timing.good { opacity: 1; color: #4be070; } #timing.early { opacity: 1; color: #7db8ff; } #timing.late { opacity: 1; color: #ffb04d; }
   #menu { position: fixed; inset: 0; display: grid; place-content: center; background: #101116cc; }
   #panel { width: min(520px, 90vw); }
   h1 { font-size: 34px; margin: 0 0 8px; } #note { color: #c3c5ce; min-height: 1.5em; margin: 0 0 16px; }
@@ -31,6 +35,7 @@
 </style>
 <canvas id="stage"></canvas>
 <div id="hud" hidden><b id="score">0</b><span>Score</span><b id="mult">1×</b><span>Multiplier</span><b id="streak">0</b><span>Streak</span></div>
+<div id="timing" hidden></div>
 <div id="tune" hidden>
   <h2 id="tuneTitle"></h2><p id="tuneText" role="status"></p>
   <progress id="tuneBar" max="1" value="0" aria-label="Strums measured"></progress>
@@ -59,10 +64,10 @@
     "./src/audio.js": "./src/audio.js?v=0cb3df1db8",
     "./src/chart.js": "./src/chart.js?v=e71929c1f6",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
-    "./src/engine.js": "./src/engine.js?v=0ec9413ae8",
+    "./src/engine.js": "./src/engine.js?v=a6d9277eed",
     "./src/input.js": "./src/input.js?v=796cc40f30",
     "./src/library.js": "./src/library.js?v=62064622b7",
-    "./src/main.js": "./src/main.js?v=093e3241fb",
+    "./src/main.js": "./src/main.js?v=7bea87c838",
     "./src/render.js": "./src/render.js?v=c857ede434",
     "./src/saved.js": "./src/saved.js?v=c3568f453d",
     "./src/sng.js": "./src/sng.js?v=67fb3dbe5e",

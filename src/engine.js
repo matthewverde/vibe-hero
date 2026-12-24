@@ -10,6 +10,14 @@ export function matches(held, mask) {
   return (held & mask) !== 0 && held < mask * 2;       // singles: lower frets may be held
 }
 
+// Words for how far a strum was from its note (seconds, negative = early).
+export function timingWord(error) {
+  const ms = Math.round(error * 1000);
+  if (Math.abs(ms) <= 20) return 'Right on time';
+  if (Math.abs(ms) <= 45) return ms < 0 ? 'Slightly early' : 'Late';
+  return ms < 0 ? 'Way early' : 'Really late';
+}
+
 export class Engine {
   constructor(notes, on = {}) {
     this.notes = notes.map((n, index) => ({ ...n, index, state: 'waiting', held: 0 })); // waiting | hit | missed
@@ -41,7 +49,7 @@ export class Engine {
     if (this.strumAt !== null) this.#overstrum(t);       // the previous strum never matched
     if (this.#tryHit(t)) return;
     if (t <= this.freeStrumUntil) { this.freeStrumUntil = -1; return; }
-    this.strumAt = t;
+    this.strumAt = t; this.strumFrets = this.frets;
   }
 
   update(t) {
@@ -63,10 +71,10 @@ export class Engine {
   }
 
   // Frets still holding an earlier long note don't count against a new note.
-  #fits(mask) {
+  #fits(mask, frets = this.frets) {
     let holding = 0;
     for (const s of this.sustains) holding |= s.mask;
-    return matches(this.frets, mask) || (holding !== 0 && matches(this.frets & ~(holding & ~mask), mask));
+    return matches(frets, mask) || (holding !== 0 && matches(frets & ~(holding & ~mask), mask));
   }
 
   #tryLegato(n, t) {
@@ -105,12 +113,23 @@ export class Engine {
     this.on.miss?.(n, t);
   }
 
+  // The note a failed strum was probably meant for: right frets, but outside the window.
+  #strumError(at) {
+    let best = null;
+    for (let i = Math.max(0, this.next - 3); i < this.notes.length && this.notes[i].time < at + 0.15; i++) {
+      const n = this.notes[i], error = at - n.time;
+      if (n.state !== 'hit' && Math.abs(error) < 0.15 && this.#fits(n.mask, this.strumFrets) && (best === null || Math.abs(error) < Math.abs(best))) best = error;
+    }
+    return best;
+  }
+
   #overstrum(t) {
+    const error = this.#strumError(this.strumAt);
     this.strumAt = null;
     this.streak = 0;
     this.overstrums++;
     for (const s of this.sustains) s.sustaining = false;
     this.sustains = [];
-    this.on.overstrum?.(t);
+    this.on.overstrum?.(t, error);
   }
 }

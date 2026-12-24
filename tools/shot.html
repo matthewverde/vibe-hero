@@ -28,7 +28,7 @@
     const draw = () => { view.draw(at, e, beats, e.frets, 0); requestAnimationFrame(draw); };
     draw();
     const off = Math.round(e.averageError * 1000);
-    text.textContent = `${recording.info.song} (${recording.info.difficulty}) at ${at.toFixed(2)} s\nScore ${Math.floor(e.score).toLocaleString()}   ${e.multiplier}×   Streak ${e.streak}\n${e.timed ? `Strums average ${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : ''}`;
+    text.textContent = `${recording.info.song} (${recording.info.difficulty}) at ${at.toFixed(2)} s\nScore ${Math.floor(e.score).toLocaleString()}   ${e.multiplier}×   Streak ${e.streak}\n${e.errors.length ? `Strums average ${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : ''}`;
   } catch (e) { text.textContent = 'Error: ' + e.message; }
 </script>
 </html>

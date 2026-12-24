@@ -18,6 +18,8 @@ export function matches(held, mask) {
 }
 
 export const PERFECT = 0.02;        // seconds; strums this close count as perfect
+const RECENT = 30;                  // strums that count as recent
+const average = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
 const NEAR = 0.15;                  // a strum this close to a missed note was probably meant for it
 
 // Remembers the most telling thing the player tried on a note that ends up missed.
@@ -34,7 +36,7 @@ export class Engine {
     this.score = 0; this.streak = 0; this.best = 0; this.hits = 0; this.overstrums = 0;
     this.whammy = 0;                // bar position, 0 (resting) to 1
     this.whammyMark = 0; this.whammyUntil = -Infinity; this.whammyPoints = 0;
-    this.timed = 0; this.totalError = 0; // strums that were meant for a note, and how far off they were
+    this.errors = [];               // how far off each strum meant for a note was, in seconds
     this.sustains = [];
     this.strumAt = null;            // a strum still waiting for the right frets
     this.freshFrets = false;        // frets changed since the last hit
@@ -43,7 +45,16 @@ export class Engine {
   }
 
   // Seconds, negative = early. Hammer-ons without a strum don't count: they may be fretted early on purpose.
-  get averageError() { return this.timed ? this.totalError / this.timed : null; }
+  get averageError() { return average(this.errors); }
+  get recentError() { return average(this.errors.slice(-RECENT)); }
+
+  // Percentages of those strums, which add up to 100. Counted by note, not by time, so
+  // quiet parts of a song don't weigh more than busy ones.
+  get timingShares() {
+    const share = test => Math.round(100 * this.errors.filter(test).length / (this.errors.length || 1));
+    const early = share(e => e < -PERFECT), late = share(e => e > PERFECT);
+    return { early, onTime: Math.max(0, 100 - early - late), late };
+  }
 
   // Every note hit or missed so far, each counted once.
   get breakdown() {
@@ -151,7 +162,7 @@ export class Engine {
     this.score += 50 * Math.max(1, count(n.mask)) * this.multiplier;
     this.freshFrets = false;
     this.freeStrumUntil = -1;
-    if (how === 'strum') { n.error = t - n.time; this.timed++; this.totalError += n.error; }
+    if (how === 'strum') { n.error = t - n.time; this.errors.push(n.error); }
     if (n.len) { n.sustaining = true; this.sustains.push(n); }
     this.on.hit?.(n, t, how);
   }
@@ -185,7 +196,7 @@ export class Engine {
     this.strumAt = null;
     this.streak = 0;
     this.overstrums++;
-    if (error !== null) { this.timed++; this.totalError += error; }
+    if (error !== null) this.errors.push(error);
     for (const s of this.sustains) s.sustaining = false;
     this.sustains = [];
     this.on.overstrum?.(t);

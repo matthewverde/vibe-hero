@@ -194,6 +194,7 @@ async function play(pick, song, diff, stems) {
   });
   engine.setFrets(input.buttons & 31, -10);
   engine.whammy = engine.whammyMark = input.whammy;
+  timingShown = -1;
   game = { pick, song, diff, stems, player, engine, end: Math.max(song.end + 1.5, player.duration) };
   show('playing', '', []);
   telemetry.start({ song: pick.name, difficulty: diff, offsetMs: offset, lookMs: look, display: view.info,
@@ -201,14 +202,20 @@ async function play(pick, song, diff, stems) {
     beats: song.beats.map(b => [b.time, +b.measure]), sections: song.sections.map(s => [s.time, s.name]) });
 }
 
-// The early/late meter: the marker sits at the average of every strum so far.
+// The early/late meter: the marker sits at the average of the last 30 strums, and the
+// percentages cover the whole song so far.
 const METER = 0.05;                                   // seconds from the middle to either end
+let timingShown = -1;                                 // strums counted in the percentages on screen
 function drawTiming(e) {
-  const off = e.averageError, ready = e.timed >= 4;   // the first few would jump around
+  const off = e.recentError, ready = e.errors.length >= 4;   // the first few would jump around
   const left = ready ? (50 + 50 * Math.max(-1, Math.min(1, off / METER))).toFixed(1) + '%' : '50%';
   const mark = $('timingMark'), look = !ready ? 'waiting' : Math.abs(off) <= 0.01 ? 'good' : '';
   if (mark.style.left !== left) mark.style.left = left;
   if (mark.className !== look) mark.className = look;
+  if (e.errors.length === timingShown) return;
+  timingShown = e.errors.length;
+  const share = e.timingShares;
+  for (const [id, n] of [['shareEarly', share.early], ['shareOnTime', share.onTime], ['shareLate', share.late]]) setText(id, ready ? n + '%' : '–');
 }
 
 const state = () => {
@@ -390,7 +397,7 @@ function results() {
   const e = game.engine;
   endRecording(true);
   game.player.stop();
-  const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000);
+  const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000), share = e.timingShares;
   const song = [game.pick.name, game.diff, e.notes.length];
   const place = scores.add(...song, { score: Math.floor(e.score), percent: pct, streak: e.best, date: Date.now() });
   drawStats(e);
@@ -398,7 +405,7 @@ function results() {
   show('results', `${place === 1 ? 'New high score: ' : ''}${Math.floor(e.score).toLocaleString()} points`, [
     { label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
     `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
-    + (e.timed ? ` Your strums averaged ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : '')
+    + (e.errors.length ? ` Strums: ${share.early}% early, ${share.onTime}% on time, ${share.late}% late, averaging ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : '')
     + (e.whammyPoints >= 1 ? ` Whammy bonus: ${Math.floor(e.whammyPoints)} points.` : ''));
 }
 

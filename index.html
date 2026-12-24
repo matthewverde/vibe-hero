@@ -10,9 +10,10 @@
   #stage { position: fixed; inset: 0; width: 100%; height: 100%; }
   #hud { position: fixed; left: max(24px, calc(50% - 62vh)); bottom: 12vh; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
   #hud b { font-size: 38px; line-height: 1.1; } #hud span { color: #a4a7b3; margin-bottom: 12px; }
-  #timing { position: fixed; bottom: 2vh; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
-    padding: 6px 16px; border-radius: 99px; background: #101116d9; color: #c3c5ce; font-size: 16px; }
-  #timingLine { position: relative; width: min(300px, 40vw); height: 4px; border-radius: 2px; background: #5b5e6b; }
+  #timing { position: fixed; bottom: 1vh; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+    padding: 4px 12px; border-radius: 14px; background: #101116d9; color: #c3c5ce; font-size: 15px; text-align: center; font-variant-numeric: tabular-nums; }
+  #timing > span { min-width: 82px; } #timing b { color: #e8e9ec; }
+  #timingLine { margin: 7px 0 9px; position: relative; width: min(300px, 40vw); height: 4px; border-radius: 2px; background: #5b5e6b; }
   #timingLine::before { content: ''; position: absolute; left: 50%; top: -6px; width: 2px; height: 16px; margin-left: -1px; background: #a4a7b3; }
   #timingMark { position: absolute; top: -8px; width: 8px; height: 20px; margin-left: -4px; border-radius: 4px; background: #fff; transition: left .3s; }
   #timingMark.good { background: #4be070; } #timingMark.waiting { opacity: 0; }
@@ -53,7 +54,7 @@
 </style>
 <canvas id="stage"></canvas>
 <div id="hud" hidden><b id="score">0</b><span>Score</span><b id="mult">1×</b><span>Multiplier</span><b id="streak">0</b><span>Streak</span></div>
-<div id="timing" hidden><span>Early</span><div id="timingLine"><i id="timingMark"></i></div><span>Late</span></div>
+<div id="timing" hidden><span>Early <b id="shareEarly">–</b></span><div><div id="timingLine"><i id="timingMark"></i></div>On time <b id="shareOnTime">–</b></div><span>Late <b id="shareLate">–</b></span></div>
 <div id="tune" hidden>
   <h2 id="tuneTitle"></h2><p id="tuneText" role="status"></p>
   <progress id="tuneBar" max="1" value="0" aria-label="Strums measured"></progress>
@@ -82,10 +83,10 @@
     "./src/audio.js": "./src/audio.js?v=7ba9aaef5f",
     "./src/chart.js": "./src/chart.js?v=a42befd614",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
-    "./src/engine.js": "./src/engine.js?v=df658c18e0",
+    "./src/engine.js": "./src/engine.js?v=2882c1bb65",
     "./src/input.js": "./src/input.js?v=54ecc3d80f",
     "./src/library.js": "./src/library.js?v=62064622b7",
-    "./src/main.js": "./src/main.js?v=d9871b072c",
+    "./src/main.js": "./src/main.js?v=57d1b27680",
     "./src/mapping.js": "./src/mapping.js?v=26e0d775fb",
     "./src/render.js": "./src/render.js?v=d454bede38",
     "./src/saved.js": "./src/saved.js?v=3193ad041a",

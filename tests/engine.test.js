@@ -89,12 +89,12 @@ test('average timing counts every strum meant for a note, including ones that mi
   assert.equal(e.averageError, null);
   e.setFrets(1, 0.5); e.strum(1.03); e.strum(1.9);    // 30 ms late, then 100 ms early: too early to hit
   e.update(2.5);
-  assert.deepEqual([e.hits, e.timed], [1, 2]);
+  assert.deepEqual([e.hits, e.errors.length], [1, 2]);
   assert.ok(Math.abs(e.averageError + 0.035) < 1e-9);
   e.setFrets(4, 2.6); e.strum(2.95); e.update(3.05);  // wrong frets: says nothing about timing
-  assert.equal(e.timed, 2);
+  assert.equal(e.errors.length, 2);
   e.setFrets(1, 3.05); e.strum(3.05); e.setFrets(2, 3.16);
-  assert.deepEqual([e.hits, e.timed], [3, 3]);        // the hammer-on isn't counted
+  assert.deepEqual([e.hits, e.errors.length], [3, 3]);        // the hammer-on isn't counted
 });
 
 test('chords can be hammered on and pulled off, and canSkipStrum tells the truth', () => {
@@ -140,4 +140,16 @@ test('moving the whammy bar on a held note earns 25% more; holding it still or u
   assert.equal(Math.round(play(() => 1).score), 150);          // pressed the whole time
   assert.equal(Math.round(play(t => Math.round(t * 50) % 2 / 9).score), 150); // trembling
   assert.equal(Math.round(play(t => t < 0.6 ? 1 : 1).whammyPoints), 0);
+});
+
+test('recent timing covers the last 30 strums; shares cover the whole song and count notes, not time', () => {
+  const at = i => i < 40 ? i + 1 : 1000 + i;          // 40 notes, a very long gap, then 20 more
+  const e = new Engine(Array.from({ length: 60 }, (_, i) => N(at(i), 1)));
+  e.setFrets(1, 0);
+  for (let i = 0; i < 60; i++) e.strum(at(i) + (i < 30 ? -0.04 : i < 45 ? 0 : 0.04));
+  assert.equal(e.hits, 60);
+  assert.ok(Math.abs(e.recentError - 0.02) < 1e-9);   // 15 on time and 15 late
+  assert.ok(Math.abs(e.averageError + 0.01) < 1e-9);
+  assert.deepEqual(e.timingShares, { early: 50, onTime: 25, late: 25 });
+  assert.deepEqual(new Engine([]).timingShares, { early: 0, onTime: 100, late: 0 });
 });

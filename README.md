@@ -1,4 +1,4 @@
-# Fret game
+# Vibe Hero
 
 A five-fret guitar rhythm game that runs in the browser. It is a static site with
 no build step, and it plays Clone Hero songs (`.sng` files, or folders with `.chart` or

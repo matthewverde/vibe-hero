@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from tools import guitar  # noqa: E402
 from tools.check_song import Problem, check, node  # noqa: E402
 
-GAME = os.environ.get("FRET_GAME_URL", "http://127.0.0.1:8123")
+GAME = os.environ.get("VIBE_HERO_URL", "http://127.0.0.1:8123")
 RUN = {"run": {"type": "integer", "minimum": 0, "description": "Which recorded run: 0 = latest, 1 = the one before, and so on. run_history lists them."}}
 SONG = {"song": {"type": "string", "description": "Part of a song's name"}}
 
@@ -133,7 +133,7 @@ def call(name, args):
 def handle(method, params):
     if method == "initialize":
         return {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
-                "serverInfo": {"name": "fret-game", "version": "2.0.0"}}
+                "serverInfo": {"name": "vibe-hero", "version": "2.0.0"}}
     if method == "ping":
         return {}
     if method == "tools/list":

@@ -66,7 +66,7 @@ class Tests(unittest.TestCase):
         out = subprocess.run([sys.executable, str(ROOT / "tools/mcp_server.py")], input="\n".join(json.dumps({"jsonrpc": "2.0", **m}) for m in ask),
                              capture_output=True, text=True, timeout=20).stdout.splitlines()
         a, b, c = map(json.loads, out)
-        self.assertEqual(a["result"]["serverInfo"]["name"], "fret-game")
+        self.assertEqual(a["result"]["serverInfo"]["name"], "vibe-hero")
         self.assertEqual(len(b["result"]["tools"]), 13)
         self.assertEqual(c["error"]["code"], -32601)
 

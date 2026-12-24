@@ -1,1 +1,1 @@
-{ "name": "guitar-game", "private": true, "type": "module", "scripts": { "stamp": "node stamp.mjs", "test": "node --test tests/" } }
+{ "name": "vibe-hero", "private": true, "type": "module", "scripts": { "stamp": "node stamp.mjs", "test": "node --test tests/" } }

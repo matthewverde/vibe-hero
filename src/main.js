@@ -78,7 +78,7 @@ function mark(scroll = true) {
 }
 
 function mainMenu(at = 0) {
-  show('main', 'Guitar game', [{ label: 'Play', go: () => songMenu() }, { label: 'Settings', go: () => settings() }], '', { at });
+  show('main', 'Vibe Hero', [{ label: 'Play', go: () => songMenu() }, { label: 'Settings', go: () => settings() }], '', { at });
 }
 
 function songMenu(note = '', select = null) {

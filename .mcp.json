@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "fret-game": { "command": "py", "args": ["tools/mcp_server.py"] }
+    "vibe-hero": { "command": "py", "args": ["tools/mcp_server.py"] }
   }
 }

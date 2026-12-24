@@ -41,8 +41,11 @@ step and no npm dependencies. See `README.md` for what each file does and for th
 - "You lead" (`src/lead.js`) is a separate mode: the song waits until something is strummed. Timing is scored, and
   wrong frets count half but still move the song on (the player's wish: a wrong note beats no note). So do failed hammer-ons. Notes
   up to 70 ms off don't interrupt the music, or it would stutter. Strums over 0.75 s early are ignored, because
-  jumping further felt awkward. There's no failing yet, on purpose. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
+  jumping further felt awkward. There's no failing except in a Live Show. It always shows still sheet music (`sheet.js`): after the count-in, nothing may approach
   or count down to a note, because reading the timing from the note values is the point. Its results aren't saved or recorded: the tools and high scores assume the normal rules.
+- Live Show (`src/crowd.js`) is picked under Modifiers; without it, play is casual and can't be failed. The crowd follows the last 25 notes or so:
+  80% right keeps it quiet, on purpose, and under 45% ends the song. Notes score the same, so high scores are shared, but only finished songs count.
+  Its sounds are made in code (`src/roar.js`), so there's nothing to license or download.
 - Touchscreens (`src/touch.js`): a tap is a fret and a strum in one, judged by `tap` and `lift` in the engines. Fingers of a chord may land
   up to 80 ms apart, a finger still lifting from the last note is ignored, and lifting plays nothing. The pads show when the last
   thing used was a finger, and the picture shrinks to fit above them (use `size` in views, not the window's). Upright, lanes line up with the pads.

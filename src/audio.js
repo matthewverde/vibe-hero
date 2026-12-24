@@ -129,5 +129,14 @@ export class Player {
     this.wobble.delayTime.setTargetAtTime(amount * 0.009, ctx.currentTime, 0.04);
   }
 
+  // Slows to a halt, like a record player that lost its power.
+  powerDown(seconds = 1.1) {
+    this.giveBack(); this.#noTicks();
+    const at = ctx.currentTime;
+    for (const n of this.nodes) { n.playbackRate.setValueAtTime(1, at); n.playbackRate.linearRampToValueAtTime(0.05, at + seconds); n.stop(at + seconds); }
+    for (const g of Object.values(this.gains)) { g.cancelScheduledValues(at); g.setTargetAtTime(0, at + seconds * 0.6, 0.15); }
+    this.nodes = [];
+  }
+
   stop() { this.giveBack(); this.#noTicks(); for (const n of this.nodes) { n.stop(); n.disconnect(); } this.nodes = []; }
 }

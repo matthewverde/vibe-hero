@@ -14,19 +14,27 @@ export class Modifiers {
     this.storage = storage;
     let saved = null;
     try { saved = JSON.parse(storage.getItem('modifiers')); } catch { /* damaged or blocked: start with none */ }
+    this.live = Array.isArray(saved) && saved.includes('live');   // Live Show: the crowd reacts, and may boo the player off
     this.on = new Set(MODIFIERS.map(m => m.id).filter(id => Array.isArray(saved) && saved.includes(id)));
   }
 
   get active() { return MODIFIERS.filter(m => this.on.has(m.id)); }
   get names() { return this.active.map(m => m.name).join(', '); }
+  // Everything that's on. Scores don't mention Live Show, because notes count the same there.
+  get summary() { return [this.live && 'Live Show', this.names].filter(Boolean).join(', '); }
   get rules() { return Object.assign({}, ...this.active.map(m => m.rules)); }
+
+  setLive(on) { this.live = on; this.#save(); }
 
   toggle(id) {
     if (!this.on.delete(id)) {
       for (const other of MODIFIERS.find(m => m.id === id).not) this.on.delete(other);
       this.on.add(id);
     }
-    try { this.storage.setItem('modifiers', JSON.stringify([...this.on])); } catch { /* still on until the page closes */ }
+    this.#save();
+  }
+  #save() {
+    try { this.storage.setItem('modifiers', JSON.stringify([...this.live ? ['live'] : [], ...this.on])); } catch { /* still on until the page closes */ }
   }
 
   apply(notes) { return this.active.reduce((list, m) => list.map(m.change), notes); }

@@ -9,6 +9,7 @@ import { DIFFICULTIES } from './chart.js';
 import { demoSong } from './demo.js';
 import { Telemetry, local } from './telemetry.js';
 import { Scores } from './scores.js';
+import { BLURBS, SHOWN_FOR, shuffled } from './blurbs.js';
 import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js';
 
 const $ = id => document.getElementById(id);
@@ -64,7 +65,8 @@ function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
     b.onfocus = () => { cursor = i; mark(false); };
     return b;
   }));
-  $('help').hidden = name !== 'main';
+  $('blurb').hidden = name !== 'main';
+  clearInterval(blurbTimer);
   $('stats').hidden = name !== 'results';
   $('panel').classList.toggle('wide', name === 'results');
   mark();
@@ -77,8 +79,24 @@ function mark(scroll = true) {
   });
 }
 
+// Quotes, facts and tips take turns under the main menu, in a new order each time it opens.
+let blurbTimer = 0;
+function rotateBlurbs() {
+  let queue = [];
+  const next = () => {
+    if (!queue.length) queue = shuffled(BLURBS);
+    const { title, text } = queue.pop();
+    $('blurbTitle').textContent = title; $('blurbText').textContent = text;
+    $('blurb').getAnimations().forEach(a => a.cancel());
+    $('blurb').animate([{ opacity: 0 }, { opacity: 1 }], 400);
+  };
+  next();
+  blurbTimer = setInterval(next, SHOWN_FOR);
+}
+
 function mainMenu(at = 0) {
   show('main', 'Vibe Hero', [{ label: 'Play', go: () => songMenu() }, { label: 'Settings', go: () => settings() }], '', { at });
+  rotateBlurbs();
 }
 
 function songMenu(note = '', select = null) {

@@ -48,7 +48,8 @@
   #guitar svg > circle { fill: #e5383b; stroke: #101116; stroke-width: 2; } #guitar.on svg > circle { fill: #2fae4f; }
   #guitar path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   #guitar .yes, #guitar.on .no { display: none; } #guitar.on .yes { display: inline; }
-  #help { color: #a4a7b3; font-size: 14px; line-height: 1.6; margin: 24px 0 0; }
+  #blurb { min-height: 88px; margin: 28px 0 0; } #blurb b { color: #4be070; font-size: 15px; }
+  #blurb p { margin: 4px 0 0; color: #d5d7de; font-size: 18px; line-height: 1.45; text-wrap: balance; }
   #tune { position: fixed; top: 0; left: 0; right: 0; padding: 24px; display: grid; justify-items: center; gap: 10px; text-align: center; background: #101116e6; }
   #tune h2 { margin: 0; font-size: 26px; } #tune p { margin: 0; max-width: 62ch; color: #c3c5ce; line-height: 1.5; }
   #tuneBar { width: min(420px, 80vw); accent-color: #35c759; }
@@ -72,7 +73,7 @@
 <div id="menu"><div id="panel">
   <h1 id="title"></h1><p id="note" role="status"></p><div id="stats" hidden></div><div id="list"></div>
   <input id="sng" type="file" multiple hidden><input id="folder" type="file" webkitdirectory multiple hidden>
-  <p id="help">Guitar: strum to move, green to select, red to go back, plus to pause.<br>Keyboard: A S D F G for frets, up and down arrows to strum, Esc to pause.<br>A thin colored line joining two notes means you can play the second without strumming.<br>Wiggle the whammy bar on held notes for extra points.</p>
+  <div id="blurb"><b id="blurbTitle"></b><p id="blurbText"></p></div>
 </div>
 <button id="back" aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M20 12H5m7-7l-7 7 7 7"/></svg></button>
 <button id="upload" title="Pick .sng files. They stay on this computer." hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4m-5 5l5-5 5 5M4 20h16"/></svg>Upload a song</button>
@@ -88,12 +89,13 @@
 {
   "imports": {
     "./src/audio.js": "./src/audio.js?v=7ba9aaef5f",
+    "./src/blurbs.js": "./src/blurbs.js?v=0737d1ac2b",
     "./src/chart.js": "./src/chart.js?v=a42befd614",
     "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
     "./src/engine.js": "./src/engine.js?v=2882c1bb65",
     "./src/input.js": "./src/input.js?v=54ecc3d80f",
     "./src/library.js": "./src/library.js?v=62064622b7",
-    "./src/main.js": "./src/main.js?v=b82d52983f",
+    "./src/main.js": "./src/main.js?v=bc75995e81",
     "./src/mapping.js": "./src/mapping.js?v=26e0d775fb",
     "./src/render.js": "./src/render.js?v=d454bede38",
     "./src/saved.js": "./src/saved.js?v=3193ad041a",

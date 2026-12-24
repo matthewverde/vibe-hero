@@ -14,6 +14,11 @@ It needs a web server because browsers won't load JavaScript modules from `file:
 
 `npm test` (Node 20 or newer) checks the chart reader and the game rules.
 
+## Publish it
+
+Run `npm run stamp` after changing anything in `src/`, then commit and push. This stops
+browsers mixing the new page with old cached scripts. `npm test` fails if you forget.
+
 ## Code
 
 | File | Job |

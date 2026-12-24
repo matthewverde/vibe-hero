@@ -34,5 +34,21 @@
   </div>
   <p id="help"><span id="pad"></span><br>Guitar: strum to move, green to select, plus to pause.<br>Keyboard: A S D F G for frets, up/down arrows to strum, Esc to pause.</p>
 </div></div>
-<script type="module" src="src/main.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "./src/audio.js": "./src/audio.js?v=993e3e165a",
+    "./src/chart.js": "./src/chart.js?v=e71929c1f6",
+    "./src/demo.js": "./src/demo.js?v=a0c95f92cd",
+    "./src/engine.js": "./src/engine.js?v=93817c12cc",
+    "./src/input.js": "./src/input.js?v=58f30c7189",
+    "./src/library.js": "./src/library.js?v=62064622b7",
+    "./src/main.js": "./src/main.js?v=17386bac6d",
+    "./src/render.js": "./src/render.js?v=3455d283bc",
+    "./src/saved.js": "./src/saved.js?v=c3568f453d",
+    "./src/sng.js": "./src/sng.js?v=67fb3dbe5e"
+  }
+}
+</script>
+<script type="module">import './src/main.js';</script>
 </html>

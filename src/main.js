@@ -131,24 +131,29 @@ const input = new Input(button => {
 }, frets => { if (screen === 'playing') game.engine.setFrets(frets, now()); });
 
 let fromFolder = [], saved = [];
-function refresh(note) {
+function refresh(note, select) {
   songs = [...saved, ...fromFolder].sort((a, b) => a.name.localeCompare(b.name));
   songs.push(demoSong);
   $('forget').hidden = !saved.length;
-  if (screen === 'songs') songMenu(note);
+  if (screen !== 'songs') return;
+  songMenu(note);
+  const i = songs.findIndex(s => select && s.name === select.name && s.artist === select.artist);
+  if (i >= 0) { cursor = i; mark(); }
 }
 const added = ({ songs: found, unreadable }) =>
-  (found.length ? `Added ${found.length} song${found.length === 1 ? '' : 's'}.` : 'No Clone Hero songs found there.')
+  (found.length ? (found.length === 1 ? `Added "${found[0].name}". Select it below to play.` : `Added ${found.length} songs.`) : 'No Clone Hero songs found there.')
   + (unreadable ? ` Couldn't read ${unreadable} .sng file${unreadable === 1 ? '' : 's'}.` : '');
 
 $('folder').onchange = async e => {
+  $('note').textContent = 'Looking for songs…';
   const result = await findSongs(e.target.files);
   e.target.value = '';
   fromFolder = result.songs;
-  refresh(added(result));
+  refresh(added(result), result.songs[0]);
 };
 $('sng').onchange = async e => {
   const files = [...e.target.files];
+  $('note').textContent = 'Adding…';
   e.target.value = '';
   const result = await findSongs(files);
   let note = added(result);
@@ -159,7 +164,7 @@ $('sng').onchange = async e => {
     saved = [...saved, ...result.songs];
     note += " Your browser couldn't save them, so you'll need to add them again next time.";
   }
-  refresh(note);
+  refresh(note, result.songs[0]);
 };
 $('forget').onclick = async () => {
   try { await clearSaved(); } catch { return refresh("Couldn't remove the saved songs."); }

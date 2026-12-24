@@ -34,11 +34,11 @@ function setTiming(newOffset, newLook) {
   localStorage.setItem('offset', offset); localStorage.setItem('look', look);
 }
 
-// items: { label, under?, detail?, go?, adjust? }. back adds a Back row, also reached with red.
+// items: { label, under?, detail?, go?, adjust? }. back is what the arrow at the top left does, and red on the guitar.
 function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
-  if (back) items = [...items, { label: 'Back', go: back }];
   screen = name; rows = items; cursor = Math.max(0, Math.min(at, items.length - 1)); goBack = back;
   $('menu').hidden = name === 'playing' || name === 'tuning';
+  $('back').hidden = !back;
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('timing').hidden = name !== 'playing';
@@ -133,7 +133,7 @@ function removeMenu() {
     try { await go(); await readSaved(); } catch { note = "Couldn't remove that."; }
     listSongs();
     settings(2, note);
-  } }], 'This only removes the copy saved in this browser.', { back: () => removeMenu(), at: 1 });
+  } }, { label: 'Keep', go: () => removeMenu() }], 'This only removes the copy saved in this browser.', { back: () => removeMenu(), at: 1 });
   show('remove', 'Remove songs', [
     ...saved.map(s => ({ label: s.name, detail: s.artist, go: () => ask(`"${s.name}"`, () => removeSaved(s.file)) })),
     ...(saved.length > 1 ? [{ label: 'Remove all', detail: plural(saved.length, 'song'), go: () => ask('all saved songs', clearSaved) }] : []),
@@ -488,6 +488,8 @@ async function addSongs(files) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) screen === 'tuning' ? leaveTuning('Timing not changed.') : pause();
 });
+
+$('back').onclick = () => { $('back').blur(); goBack?.(); }; // blur, so Enter doesn't go back again
 
 // Input and rules run faster than the screen redraws, for tighter timing.
 setInterval(() => {

@@ -321,7 +321,7 @@ function frame(ms) {
   // Draw for the moment this frame was due, not when the code got to run: steadier movement.
   const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) : 0;
   view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, input.buttons & 31, dt);
-  if (screen === 'playing' || screen === 'tuning') telemetry.frame(ms, performance.now() - began, now(), state());
+  if (screen === 'playing' || screen === 'tuning') telemetry.frame(ms, performance.now() - began, now(), state);
   if (e) {
     $('score').textContent = Math.floor(e.score).toLocaleString();
     $('streak').textContent = e.streak;

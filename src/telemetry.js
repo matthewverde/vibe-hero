@@ -27,11 +27,12 @@ export class Telemetry {
 
   add(type, song, data) { if (this.on) this.queue.push({ type, at: this.#at(), song, ...data }); }
 
-  frame(ms, drawMs, song, state) {
+  // getState is only called when reporting, twice a second, to keep frames cheap.
+  frame(ms, drawMs, song, getState) {
     if (!this.on) return;
     if (this.last !== null) { this.frames.push(+(ms - this.last).toFixed(2)); this.draws.push(+drawMs.toFixed(2)); }
     this.last = ms;
-    if (ms - this.flushed > 500) { this.flushed = ms; this.flush(song, state); }
+    if (ms - this.flushed > 500) { this.flushed = ms; this.flush(song, getState()); }
   }
 
   pause() { this.last = null; }

@@ -1,0 +1,48 @@
+# Vibe Hero
+
+Browser guitar game that plays Clone Hero songs. Plain JavaScript modules and Three.js, no build
+step and no npm dependencies. See `README.md` for what each file does and for the debugging tools.
+
+- Live: https://matthewverde.github.io/vibe-hero/ (GitHub Pages serves `main`, so **pushing to main publishes**)
+- The guitar adapter's firmware is a separate project: https://github.com/matthewverde/guitar-hero-mcu
+- The game was first called "fret-game", and a local folder may still have that name.
+
+## Working on it
+
+- Run: `py serve.py --no-open`, then http://127.0.0.1:8123. Restart it only after Python changes, and
+  not in the middle of a song (`/debug/status` shows `live`). For anything else, refresh the page.
+- After any change in `src/`: `npm run stamp`, or browsers mix old and new scripts and a test fails.
+- Test: `npm test` and `py -m unittest discover tests`. For menu, input or drawing changes, also try it
+  in a real browser with a simulated controller (replace `navigator.getGamepads`) and look at a screenshot.
+- Block `**/debug/**` requests in browser tests against `serve.py`, or they get saved in the player's `runs/`.
+- Publishing: ask first. Afterwards, wait for the new stamp to appear on the live site (GitHub may
+  cache pages for 10 minutes) and check it there.
+
+## Don't break
+
+- **The Pico guitar must always work with no setup.** It is recognized by USB vendor ID `2E8A`: buttons
+  0-4 frets, 5 strum up, 6 strum down, 7 minus, 8 plus, and axis 2 for whammy (-1 resting, 1 full).
+  `tests/input.test.js` covers this. Other controllers get the step-by-step setup.
+- Settings, scores and songs are kept in the player's browser (localStorage and IndexedDB). Keep
+  reading data saved by older versions.
+- Songs never leave the player's computer. Don't commit or publish song files; they're copyrighted.
+- The public site records nothing. Telemetry is only for `serve.py` on this computer.
+- Both repositories are public: no personal details, email addresses or local paths.
+
+## Design decisions
+
+- Drawing is capped at 60 fps, and stops when nothing moves (menus, paused). Before that, an idle
+  menu kept the GPU busy. Input and rules run on their own 4 ms timer.
+- Hammer-on lines between notes are thin and coloured. Brighter or thicker ones were distracting, or
+  looked like held notes.
+- The timing meter shows shares of the last 30 notes, not seconds, because note density varies.
+- Back is an arrow at the top left, not a row in the list. Red and Esc also go back. Pages that delete
+  something start on the safe choice.
+- Browsers only open file pickers after a mouse click or key press, never from a guitar button.
+- Main menu texts (`src/blurbs.js`): 25 words at most, 15 seconds each, shuffled on every visit. Check
+  quotes and facts against a source; many famous music quotes are misattributed.
+- After a mistake, the next hammer-on must be strummed (`hammerOnsNeedStreak`). This is deliberate.
+
+## Not tested yet
+
+A real Mac, and real guitars other than the Pico one (such as CRKD).

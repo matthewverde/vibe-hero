@@ -6,6 +6,10 @@ import { partName } from './listen.js';
 import { Player, ctx, slowed } from './audio.js';
 import { VIEWS, SHEET, findView } from './views.js';
 import { Band } from './band.js';
+import { bestScore, starsFor, starsSoFar, drawn, LIMITS } from './stars.js';
+import { Career, ACHIEVEMENTS } from './career.js';
+import { MEMBERS, SLOTS, itemsFor, findItem } from './shop.js';
+import { makerReady, makeSong, isMusic, isVideoLink } from './maker.js';
 import { Jukebox, canPlay } from './jukebox.js';
 import { findSongs } from './library.js';
 import { loadSaved, saveSong, removeSaved, clearSaved } from './saved.js';
@@ -33,6 +37,7 @@ $('hud').className = view.hud;
 const telemetry = new Telemetry();
 const scores = new Scores(localStorage);
 const mapping = new Mapping(localStorage);
+const career = new Career(localStorage, scores.all);
 const hardest = new Hardest(localStorage), progress = new Progress(localStorage);
 const modifiers = new Modifiers(sessionStorage);      // kept when the page is refreshed, gone when it's closed
 let songs = [demoSong];
@@ -55,7 +60,7 @@ function setTiming(newOffset, newLook) {
 }
 
 // Between songs, the band plays random songs in a forest behind these menus. Pages where the notes' picture matters keep that.
-const FOREST = ['main', 'songs', 'difficulty', 'parts', 'range', 'options', 'modifiers', 'settings'], BETWEEN = [...FOREST, 'views', 'timing', 'buttons', 'choosing', 'remove'];
+const SHOP = ['band', 'member', 'slot'], FOREST = [...SHOP, 'main', 'achievements', 'maker', 'songs', 'difficulty', 'parts', 'range', 'options', 'modifiers', 'settings'], BETWEEN = [...FOREST, 'views', 'timing', 'buttons', 'choosing', 'remove'];
 const jukebox = new Jukebox(() => navigator.connection?.saveData ? [...saved, ...fromFolder, demoSong] : songs);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let songsKnown = false;                               // whether the list of songs is complete
@@ -63,7 +68,7 @@ function betweenSongs() {
   const idle = !game && BETWEEN.includes(screen);
   if (idle && menuMusic && songsKnown && canPlay()) jukebox.start();
   jukebox.update();
-  const { playing } = jukebox, forest = bandOn && !game && FOREST.includes(screen);
+  const { playing } = jukebox, forest = !game && (bandOn ? FOREST : SHOP).includes(screen);
   if (forest && view.band?.where !== 'forest') { view.band = new Band('forest'); view.band.plays = 0; }
   else if (idle && !forest && view.band) { view.band = null; scene = ''; }
   const { band } = view;
@@ -71,19 +76,130 @@ function betweenSongs() {
     band.plays = playing;
     playing ? band.load(playing.song, playing.notes, playing.song.end, singing(playing.stems.vocals, playing.song.audioShift)) : band.wait();
   }
+  if (band?.where === 'forest') {
+    band.focus = fitting?.who ?? null; band.near = ['hat', 'eyes', 'neck'].includes(fitting?.slot);
+    dress(band, fitting?.slot ? { ...career.worn, [fitting.who]: { ...career.worn[fitting.who], [fitting.slot]: fitting.id } } : career.worn);
+  }
   document.body.classList.toggle('forest', band?.where === 'forest');
-  document.body.classList.toggle('aside', bandOn && !game);
+  document.body.classList.toggle('aside', (bandOn || SHOP.includes(screen)) && !game);
+  document.body.classList.toggle('shop', SHOP.includes(screen));
   $('music').hidden = !idle || !menuMusic || (canPlay() && !playing);
   setText('musicName', playing ? playing.pick.name : touching ? 'Tap anywhere for music' : 'Click or press any key for music');
   setText('musicBy', playing?.pick.artist ?? '');
 }
 
+// --- The band's clothes ---
+let fitting = null;                                   // { who, slot, id } to look at one of them in the shop, trying something on
+let buying = null;                                    // what to buy if it's pressed again
+function dress(band, worn) {
+  const key = JSON.stringify(worn);
+  if (band.wears !== key) { band.wears = key; band.dress(worn); }
+}
+const earnMore = 'Earn amber by finishing songs, more for more stars and harder levels, and with achievements.';
+function bandMenu(at = 0) {
+  show('band', 'Your band', Object.entries(MEMBERS).map(([who, { name, plays }]) => ({ label: name, under: plays, look: () => { fitting = { who }; }, go: () => memberMenu(who) })),
+    `You have ${career.amber.toLocaleString()} amber. ${earnMore}`, { back: () => mainMenu(3), at });
+}
+function memberMenu(who, at = 0) {
+  show('member', MEMBERS[who].name, Object.entries(SLOTS).map(([slot, name]) => {
+    const id = career.worn[who]?.[slot] ?? null;
+    return { label: name, detail: findItem(slot, id)?.name ?? 'Usual look', look: () => { fitting = { who, slot, id }; }, go: () => slotMenu(who, slot) };
+  }), `You have ${career.amber.toLocaleString()} amber.`, { back: () => bandMenu(Object.keys(MEMBERS).indexOf(who)), at });
+}
+function slotMenu(who, slot, at = null, note = '') {
+  const wearing = career.worn[who]?.[slot] ?? null, items = [{ id: null, name: 'Usual look' }, ...itemsFor(slot)];
+  const wear = (id, i) => { career.wear(who, slot, id); buying = null; award({ kind: 'dressed' }); slotMenu(who, slot, i); };
+  show('slot', `${MEMBERS[who].name}: ${SLOTS[slot].toLowerCase()}`, items.map(({ id, name, price }, i) => {
+    const owned = !id || career.has(slot, id);
+    return { label: name, detail: id === wearing ? 'Wearing' : owned ? (id ? 'Yours' : '') : buying === id ? `Press again to buy for ${price} amber` : `${price} amber`,
+      look: () => { fitting = { who, slot, id }; },
+      go: () => {
+        if (owned) return wear(id === wearing ? null : id, i);
+        if (price > career.amber) return slotMenu(who, slot, i, `You need ${(price - career.amber).toLocaleString()} more amber for that. ${earnMore}`);
+        if (buying !== id) { buying = id; return slotMenu(who, slot, i); }
+        career.buy(slot, id); wear(id, i);
+      } };
+  }), note || `You have ${career.amber.toLocaleString()} amber. Whatever you buy, the whole band can wear.`,
+  { back: () => { buying = null; memberMenu(who, Object.keys(SLOTS).indexOf(slot)); }, at: at ?? Math.max(0, items.findIndex(i => i.id === wearing)) });
+}
+
+function achievementsMenu() {
+  const { done, count } = career.data, list = [...ACHIEVEMENTS].sort((a, b) => !!done[a.id] - !!done[b.id]);
+  show('achievements', 'Achievements', list.map(a => ({ label: (done[a.id] ? '✓ ' : '') + a.name, under: a.about,
+    detail: done[a.id] ? day(done[a.id]) : `${a.has ? `${Math.min(a.has(count), a.goal).toLocaleString()} of ${a.goal.toLocaleString()}, ` : ''}${a.amber} amber` })),
+    `${Object.keys(done).length} of ${ACHIEVEMENTS.length} done.`, { back: () => mainMenu(4) });
+}
+
+// Tells the career what happened, and shows new achievements. Returns the amber earned by playing.
+function award(run) {
+  const { amber, unlocked } = career.add(run, included.map(s => s.name));
+  for (const a of unlocked) toast(`Achievement: ${a.name}`, `${a.about} +${a.amber} amber`);
+  return amber;
+}
+// Short messages at the top of the screen, one after another.
+const toasts = [];
+let toastTimer = 0;
+function toast(title, text = '') { toasts.push([title, text]); if (!toastTimer) nextToast(); }
+function nextToast() {
+  const [title, text] = toasts.shift() ?? [];
+  $('toast').hidden = !title;
+  if (!title) { toastTimer = 0; return; }
+  $('toastTitle').textContent = title; $('toastText').textContent = text;
+  $('toast').animate([{ opacity: 0, transform: 'translate(-50%, -20px)' }, { opacity: 1, transform: 'translate(-50%, 0)' }], calm.matches ? 0 : 300);
+  toastTimer = setTimeout(nextToast, 4500);
+}
+
+// --- Making songs ---
+let canMake = false, making = '';                     // whether Song Maker is there, and what it's working on
+makerReady().then(ready => { canMake = ready; $('make').hidden = !ready; });
+const makeNote = 'Use music that you made or are allowed to use. It takes about half a minute, and the song stays on this computer.';
+function makerMenu(note = '') {
+  show('maker', 'Make a song', [{ label: 'Choose a music file', under: 'Or drop one anywhere on this page', detail: 'mp3, wav, m4a and more', go: () => making ? makerMenu() : pickFiles('musicFile', makerMenu) }],
+    note || (making ? `Working on ${making}…` : makeNote), { back: () => songMenu() });
+}
+async function make(source) {
+  if (making) return toast('Song Maker is still busy', `It's working on ${making}.`);
+  making = typeof source === 'string' ? 'the YouTube video' : `"${source.name}"`;
+  makerMenu();
+  let failed = '', song = null;
+  try {
+    const file = await makeSong(source, seconds => { if (screen === 'maker') setText('note', `Working on ${making}: ${plural(seconds, 'second')} so far. You can go on playing meanwhile.`); });
+    [song] = (await findSongs([file])).songs;
+    if (!song) throw new Error('The finished song couldn\'t be read.');
+    try { await saveSong(file); await readSaved(); } catch { saved = [...saved, song]; }
+    listSongs();
+  } catch (e) { failed = e.message; }
+  making = '';
+  if (failed) return screen === 'maker' ? makerMenu(`That didn't work: ${failed}`) : toast('Your song didn\'t work', failed);
+  $('link').value = '';
+  toast(`"${song.name}" is ready`, 'You\'ll find it in the list of songs.');
+  award({ kind: 'made' });
+  if (screen === 'maker') songMenu(`Made "${song.name}". The notes are a first draft, chosen by the computer.`, song);
+}
+$('make').onclick = () => { $('make').blur(); makerMenu(); };
+$('linkForm').onsubmit = e => {
+  e.preventDefault();
+  const link = $('link').value;
+  if (!isVideoLink(link)) return makerMenu('That isn\'t a link to a YouTube video. It should start with https://www.youtube.com or https://youtu.be.');
+  $('link').blur(); make(link);
+};
+$('link').onkeydown = e => { if (e.code === 'Escape') { e.preventDefault(); $('link').blur(); makerMenu(); } };
+$('musicFile').onchange = e => { const [file] = e.target.files; e.target.value = ''; if (file) make(file); };
+addEventListener('paste', e => {
+  const text = e.clipboardData?.getData('text') ?? '';
+  if (!canMake || e.target === $('link') || !['main', 'songs', 'maker'].includes(screen) || !isVideoLink(text)) return;
+  makerMenu(); $('link').value = text.trim(); $('link').focus();
+});
+
 // items: { label, under?, detail?, go?, adjust? }. back is what the arrow at the top left does, and red on the guitar.
 function show(name, title, items, note = '', { back = null, at = 0 } = {}) {
+  fitting = null;
   screen = name; rows = items; cursor = Math.max(0, Math.min(at, items.length - 1)); goBack = back;
   $('menu').hidden = name === 'playing' || name === 'tuning';
   $('back').hidden = !back;
   $('songLinks').hidden = name !== 'songs';
+  $('linkForm').hidden = name !== 'maker';
+  $('stars').hidden = !game?.best || (name !== 'playing' && name !== 'paused');
   $('tune').hidden = name !== 'tuning';
   $('hud').hidden = name !== 'playing' && name !== 'paused';
   $('timing').hidden = name !== 'playing';
@@ -146,6 +262,7 @@ function mark(scroll = true) {
     b.classList.toggle('on', i === cursor);
     if (i === cursor && scroll) b.scrollIntoView({ block: 'nearest' });
   });
+  rows[cursor]?.look?.();
 }
 
 // Quotes, facts and tips take turns under the main menu, in a new order each time it opens.
@@ -166,7 +283,10 @@ function rotateBlurbs() {
 function mainMenu(at = 0) {
   show('main', 'Vibe Hero', [{ label: 'Play', go: () => { lead = practising = false; songMenu(); } },
     { label: 'Practice', detail: 'Repeat the hard parts', go: () => { lead = false; practising = true; songMenu(); } },
-    { label: 'You lead', detail: 'Read the music, set the pace', go: () => { lead = true; practising = false; songMenu(); } }, { label: 'Settings', go: () => settings() }], '', { at });
+    { label: 'You lead', detail: 'Read the music, set the pace', go: () => { lead = true; practising = false; songMenu(); } }, 
+    { label: 'Your band', detail: `${career.amber.toLocaleString()} amber`, go: () => bandMenu() },
+    { label: 'Achievements', detail: `${Object.keys(career.data.done).length} of ${ACHIEVEMENTS.length}`, go: () => achievementsMenu() },
+    { label: 'Settings', go: () => settings() }], '', { at });
   rotateBlurbs();
 }
 
@@ -189,13 +309,13 @@ function settings(at = 0, note = '') {
     { label: 'Timing', detail: `Picture ${signed(look)}, strums ${signed(offset)}`, go: () => timingMenu() },
     { label: 'Tune timing', detail: 'Measure it for me', go: () => tune() },
     { label: 'Button mapping', go: () => buttonMenu() },
-  ], note, { back: () => mainMenu(3), at });
+  ], note, { back: () => mainMenu(5), at });
 }
 
 // Browsers only open the file window after a click or key press, not a guitar button.
-function pickFiles(id) {
+function pickFiles(id, page = note => settings(cursor, note)) {
   if (navigator.userActivation && !navigator.userActivation.isActive)
-    return settings(cursor, 'Click this with the mouse, or use the keyboard: your browser needs that to open files.');
+    return page('Click this with the mouse, or use the keyboard: your browser needs that to open files.');
   $(id).click();
 }
 
@@ -317,12 +437,12 @@ async function chooseButton(action) {
 
 function bestOf(name) {
   const top = scores.best(name, modifiers.names);
-  return top ? `Best ${top.score.toLocaleString()} (${top.difficulty})` : 'No score yet';
+  return top ? `${top.stars === undefined ? 'Best' : drawn(top.stars)} ${top.score.toLocaleString()} (${top.difficulty})` : 'No score yet';
 }
 
 function best(...song) {
   const top = scores.list(...song)[0];
-  return top ? `, best ${top.score.toLocaleString()}` : '';
+  return top ? `, ${top.stars === undefined ? 'best' : drawn(top.stars)} ${top.score.toLocaleString()}` : '';
 }
 
 async function choose(pick) {
@@ -339,6 +459,7 @@ const modsOn = (names = modifiers.names) => names ? `${names} is on. You can tur
 
 function levelMenu(pick, song) {
   const diffs = [SUPER_EASY, ...DIFFICULTIES].filter(d => song.tracks[d]);
+  for (const d of diffs) { const top = bestScore(modifiers.apply(song.tracks[d])); scores.grade(pick.name, modifiers.label(d), song.tracks[d].length, score => starsFor(score, top)); }
   show('difficulty', pick.name, [
       ...diffs.map(d => ({ label: d, detail: `${song.tracks[d].length} notes${d === SUPER_EASY ? ', only green and red' : ''}${lead || practising ? '' : best(pick.name, modifiers.label(d), song.tracks[d].length)}`, go: () => practising ? partMenu(pick, song, d) : play(pick, song, d) })),
     { label: 'Modifiers', detail: modifiers.summary || 'None', go: () => modifierMenu(pick, song) },
@@ -409,6 +530,7 @@ function practiceDone() {
   quietUntil = performance.now() + 500;               // green may still be part of the last notes
   game.player.fadeOut();
   progress.add({ speed, percent }, pick.name, diff, part);
+  award({ kind: 'practice', speed, percent, slower: !!before && before.speed < SPEEDS.full });
   if (drilling.faster) drilling.speed = Math.max(drilling.speed, faster(speed, percent));
   game.done = { percent, title: `${part.name}: ${percent}% ${speed < SPEEDS.full ? atSpeed(speed) : ''}`,
     note: `${e.hits} of ${plural(e.notes.length, 'note')} hit.` + (percent === 100 ? ' All of them!' : '') + (before ? ` Best before: ${before.percent}% ${atSpeed(before.speed)}.` : '')
@@ -527,8 +649,9 @@ async function play(pick, song, diff, stems, part = null, watch = false) {
   view.load({ ...song, notes });
   // Not in "You lead": a drummer who's about to hit something would show when to play.
   view.band = bandOn && !lead ? view.band?.where === (crowd ? 'stage' : 'garage') ? view.band : new Band(crowd ? 'stage' : 'garage') : null;
+  if (view.band) dress(view.band, career.worn);
   view.band?.load(song, all, song.end, singing(stems.vocals, song.audioShift));
-  game = { pick, song, diff, part, watch, speed: percent, label: modifiers.label(diff), mods: modifiers.names, sign: [part && `${watch ? 'Watch' : 'Practice'}: ${part.name}${speed < 1 ? ` ${atSpeed(percent)}` : ''}`, modifiers.names].filter(Boolean).join(', '), stems, player, engine,
+  game = { pick, song, diff, part, watch, speed: percent, best: lead || part ? 0 : bestScore(notes), lowest: 1, label: modifiers.label(diff), mods: modifiers.names, sign: [part && `${watch ? 'Watch' : 'Practice'}: ${part.name}${speed < 1 ? ` ${atSpeed(percent)}` : ''}`, modifiers.names].filter(Boolean).join(', '), stems, player, engine,
     end: part ? end : Math.max(song.end + 1.5, player.duration), lead, ticks, crowd, partEnds: crowd ? partEnds(song, notes) : [] };
   [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
   $('mods').textContent = game.sign;
@@ -750,6 +873,7 @@ const LEAD_STATS = [
 ];
 function leadResults(e) {
   drawStats(e, LEAD_STATS);
+  award({ kind: 'lead' });
   show('results', `${Math.floor((e.accuracy ?? 0) * 100)}% score`, [{ label: 'Play again', go: restart }, { label: 'Pick another song', go: quit }],
     farewell() + `You were typically ${Math.round((e.typicalError ?? 0) * 1000)} ms off. The music waited ${e.waited.toFixed(1)} s for you, and you jumped ${e.skipped.toFixed(1)} s ahead. Longest run in time: ${e.best}.`
     + (e.wrong ? ` Wrong notes, which count half: ${e.wrong} of ${e.notes.length}.` : '') + ' Results of this mode are not saved yet.' + withModifiers());
@@ -778,6 +902,7 @@ function booed() {
   quietUntil = performance.now() + 1200;              // the player is probably still strumming
   endRecording(false);
   game.player.powerDown(); cheers.finish(0);
+  award({ kind: 'booed' });
   $('stats').replaceChildren();
   show('results', 'Booed off the stage', [{ label: 'Try again', go: restart }, ...offerPractice(), { label: 'Pick another song', go: quit }],
     `You got ${far}% of the way through. ` + (game.lead ? 'Play closer to the beat, and don\'t keep them waiting.' : 'The crowd forgives a few misses, but not many in a row.')
@@ -794,15 +919,20 @@ function results() {
   if (game.crowd) cheers.finish(Math.max(game.crowd.energy, game.crowd.energy > 0.4 ? 0.8 : 0)); // even a quiet crowd claps at the end
   if (game.lead) return leadResults(e);
   const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000), share = e.timingShares;
-  const song = [game.pick.name, game.label, e.notes.length];
-  const place = scores.add(...song, { score: Math.floor(e.score), percent: pct, streak: e.best, date: Date.now() });
+  const song = [game.pick.name, game.label, e.notes.length], stars = starsFor(e.score, game.best), full = e.best === e.notes.length;
+  const amber = award({ kind: 'song', song: game.pick.name, difficulty: game.diff, stars, full, hits: e.hits, notes: e.notes.length, perfect: e.breakdown.perfect, streak: e.best,
+    modified: !!game.mods, live: !!game.crowd, energy: game.crowd?.energy ?? 0, lowest: game.lowest, mood: game.crowd?.mood.id });
+  const place = scores.add(...song, { score: Math.floor(e.score), percent: pct, streak: e.best, date: Date.now(), stars });
   drawStats(e);
   drawScores(scores.list(...song), place);
   show('results', `${place === 1 ? 'New high score: ' : ''}${Math.floor(e.score).toLocaleString()} points`, [
     { label: 'Play again', go: restart }, ...offerPractice(), { label: 'Pick another song', go: quit }],
-    farewell() + `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
+    farewell() + (full ? 'Full combo! ' : '') + (amber ? `You earned ${amber} amber. ` : '') + `${pct}% of notes hit (${e.hits} of ${e.notes.length}). Longest streak: ${e.best}.`
     + (e.errors.length ? ` ${game.mods === 'No strumming' ? 'Frets' : 'Strums'}: ${share.early}% early, ${share.onTime}% on time, ${share.late}% late, averaging ${off ? `${Math.abs(off)} ms ${off < 0 ? 'early' : 'late'}` : 'right on time'}.` : '')
     + (e.whammyPoints >= 1 ? ` Whammy bonus: ${Math.floor(e.whammyPoints)} points.` : '') + withModifiers());
+  const won = document.createElement('div'), lit = document.createElement('i');
+  won.className = 'won'; won.role = 'img'; won.ariaLabel = `${stars} of ${LIMITS.length} stars`;
+  lit.textContent = '★'.repeat(stars); won.append(lit, '★'.repeat(LIMITS.length - stars)); $('title').prepend(won);
 }
 
 const input = new Input(mapping, button => {
@@ -867,7 +997,7 @@ async function readSaved() {
 function songsChanged(row, result, note = added(result)) {
   listSongs();
   if (screen === 'settings') settings(row, note);
-  else if (screen === 'songs' || screen === 'main') songMenu(note, result.songs[0]);
+  else if (screen === 'songs' || screen === 'main' || screen === 'maker') songMenu(note, result.songs[0]);
 }
 const added = ({ songs: found, unreadable }) =>
   (found.length ? (found.length === 1 ? `Added "${found[0].name}".` : `Added ${found.length} songs.`) : 'No Clone Hero songs found there.')
@@ -888,7 +1018,10 @@ $('sng').onchange = e => {
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault();                                 // otherwise the browser opens the file
-  if (['main', 'songs', 'settings'].includes(screen) && e.dataTransfer.files.length) addSongs([...e.dataTransfer.files]);
+  const files = [...e.dataTransfer.files], music = files.filter(isMusic);
+  if (!['main', 'songs', 'settings', 'maker'].includes(screen) || !files.length) return;
+  if (!music.length) return addSongs(files);
+  canMake ? make(music[0]) : toast('That\'s a sound file', 'Turning music into a song needs Song Maker, which only works when the game runs on your own computer.');
 });
 async function addSongs(files) {
   $('note').textContent = 'Adding…';
@@ -932,6 +1065,7 @@ setInterval(() => {
     if (game.lead && e.next > 0 && !e.done) game.crowd.wait(t - e.notes[e.next].time, t - (game.crowdAt ?? t));
     game.crowdAt = t;
     if (t >= game.partEnds[0] - EARLY) { game.partEnds.shift(); cheers.applaud(game.crowd.energy); }
+    game.lowest = Math.min(game.lowest, game.crowd.energy);
     if (game.crowd.gone) booed();
   }
 }, 4);
@@ -998,6 +1132,7 @@ function frame(ms) {
     setText('streak', String(e.streak));
     setText('mult', e.multiplier + '×');
     if (screen === 'playing') drawTiming(e);
+    if (game.best) { const width = (starsSoFar(e.score, game.best) / LIMITS.length * 100).toFixed(1) + '%'; if ($('starsLit').style.width !== width) $('starsLit').style.width = width; }
   }
 }
 globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };
@@ -1010,6 +1145,7 @@ if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json())
 }).catch(() => {});
 useTouch(matchMedia('(pointer: coarse)').matches);
 mainMenu();
+if (career.backPay) toast(`You have ${career.backPay} amber`, 'Your earlier scores earned it. Spend it under "Your band".');
 requestAnimationFrame(frame);
 const listed = loadIncluded().then(list => {
   const at = songs[cursor];

@@ -67,6 +67,13 @@ step and no npm dependencies. See `README.md` for what each file does and for th
   up to 80 ms apart, a finger still lifting from the last note is ignored, and lifting plays nothing. Sliding to another
   fret (`slide`) plays hammer-ons and pull-offs, but never strums. The pads show when the last
   thing used was a finger, and the picture shrinks to fit above them (use `size` in views, not the window's). Upright, lanes line up with the pads.
+- Stars (`src/stars.js`) go by the share of the best possible score, never of notes alone, so streaks count. Limits come from simulated players; five stars is
+  about 96% of the notes. Older scores get theirs when the song's difficulty list opens. Changing the limits doesn't change stars already saved.
+- Achievements and amber (`src/career.js`, localStorage `career`) are only for fun: amber buys looks for the band (`src/shop.js`, drawn in `src/outfits.js`), never anything
+  that changes playing or scores, and never costs real money. Item and achievement ids are saved, so don't rename them. Moving through the shop tries things on; buying takes two presses.
+  Finished songs of any kind pay, practice and "You lead" only through achievements. The shop shows the band even when Settings > Band is off.
+- "Make a song" (`src/maker.js`, `tools/maker.py`) runs Song Maker, a separate private project, through `serve.py`, so it's hidden on the public site and nothing is sent there.
+  It takes a sound file or a YouTube link (only those sites), one at a time, and deletes the music afterwards. Songs go to the browser's storage like uploaded ones.
 - Modifiers (`src/modifiers.js`) change the notes and pass rules to the engine, in both modes. They last for the session
   (sessionStorage), and their high scores are separate (`Expert + No strumming`), as an easier run shouldn't beat a normal one.
   A yellow label shows them during songs: the player once forgot one was on and thought chords were broken.

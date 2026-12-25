@@ -75,6 +75,10 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/saved.js` | Remembers added `.sng` files in the browser |
 | `src/blurbs.js` | The tips, facts and quotes on the main menu |
 | `src/scores.js` | Remembers the best five scores for each song and difficulty in the browser |
+| `src/stars.js` | Gives finished songs up to five stars |
+| `src/career.js` | Achievements, and the amber that songs earn |
+| `src/shop.js`, `outfits.js` | What the band can wear, and what it looks like |
+| `src/maker.js`, `tools/maker.py` | "Make a song": turns a sound file or YouTube link into a song with Song Maker. Only when the game runs from `serve.py` |
 | `src/library.js` | Finds songs and their audio in a chosen folder |
 | `src/audio.js` | Plays the audio and provides the game clock |
 | `src/input.js` | Guitar and keyboard |

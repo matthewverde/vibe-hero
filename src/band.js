@@ -2,7 +2,8 @@
 // garage, or in a forest behind the menus. Drawn small and stretched, like a Nintendo 64 game, which also keeps it cheap.
 // It only decorates: nothing here knows about hits or scores.
 import * as THREE from '../vendor/three.module.min.js';
-import { Dino, Shape, makeGuitar, makeDrums, SPOTS, skin } from './dinos.js';
+import { Dino, Shape, makeGuitar, makeDrums, repaint, PAINT, SPOTS, skin } from './dinos.js';
+import { makeWear, SKINS, GEAR } from './outfits.js';
 import { planShots, Clock } from './shots.js';
 import { Forest } from './forest.js';
 import { V, mix, clamp, ease, noise, plain, picture, softDot, amp } from './scenery.js';
@@ -191,6 +192,17 @@ export class Band {
     this.sticks = [-1, 1].map(side => { const m = stick(); this.drums.root.add(m); return { side, m, tip: V(0, 0, 0) }; });
     this.mic = new Shape().drum(0, 0.68, 0.02, 0.015, 1.36, 0xb8bac4, { sides: 5 }).drum(0, 0.015, 0.02, 0.19, 0.03, 0x2a2a30, { sides: 8 }).loft([[1.36, 0.02, 0.015, 0.015], [1.4, -0.08, 0.018, 0.018]], { top: 0xb8bac4, sides: 4 }).loft([[1.4, -0.06, 0.025, 0.025], [1.43, -0.17, 0.035, 0.035], [1.44, -0.21, 0.02, 0.02]], { top: 0x3a3a44, sides: 6 }).mesh();
     this.mic.position.set(0.02, 0, 0.72); this.vocals.root.add(this.mic);
+    this.gear = { guitar: this.guitar.axe, bass: this.bass.axe, drums: kit.root, vocals: this.mic };
+    for (const g of Object.values(this.gear)) g.traverse(m => { m.userData.gear = true; });
+  }
+
+  // worn: { who: { hat, eyes, neck, skin, gear } }, see shop.js.
+  dress(worn) {
+    for (const who of Object.keys(PLACES)) {
+      const mine = worn[who] ?? {};
+      this[who].wear(mine, makeWear, SKINS);
+      repaint(this.gear[who], new Map(mine.gear ? PAINT[who].map(c => [c, GEAR[mine.gear]]) : []));
+    }
   }
 
   // voice(t): how loud the singing is, 0 to 1, or nothing if the song doesn't have it separately.
@@ -202,7 +214,8 @@ export class Band {
   }
   // No music: they stand around until there is some.
   wait() { this.load(WAITING, [], 840); }
-  shot(t) { return this.shots.find(s => t < s.to); }
+  focus = null; near = false;          // one of them, to look at only them. near: at the head
+  shot(t) { if (this.focus) return { from: t, to: Infinity, kind: 'dress', who: this.focus, flip: false }; return this.shots.find(s => t < s.to); }
 
   // What everyone does at this moment of the song.
   pose(t) {
@@ -298,6 +311,8 @@ export class Band {
     const third = tall ? 0 : 0.56 * side;                     // to the left or right of the road
     switch (kind) {
       case 'close': eye = V(x + out * (1 + 0.35 * u), head + 0.05 - 0.15 * u, z + 3 - 0.35 * u); look = V(x, head - 0.2, z + 0.15); fov = 36; sx = third; break;
+      case 'dress': if (this.near) { const far = who === 'guitar' ? 1.35 : 1.1; eye = V(x + out * 0.75 * far, head + 0.17, z + 1.9 * far); look = V(x, head + 0.06, z + 0.2); fov = 32; sy = 0; break; }
+        eye = V(x + out * 0.7, y + (who === 'drums' ? 1.9 : 1.6), z + (who === 'drums' ? 3 : 3.5)); look = V(x, y + (who === 'drums' ? 1.15 : 1.12 * d.look.size), z); fov = 38; sy = 0; break;
       case 'hands': eye = V(x + out * (1.1 - 0.5 * u), y + (who === 'bass' ? 1.4 : 1.8), z + (who === 'guitar' ? 3.3 : 2.6)); look = V(x + 0.1, y + { guitar: 1.75, bass: 1.12, drums: 0.95 }[who], z + 0.45); fov = 36; sx = third; break;
       case 'low': eye = V(x + out * (0.9 + 0.3 * u), y + 0.28, z + 3.5 - 0.4 * u); look = V(x, y + 1.05 * d.look.size, z); fov = 44; sx = third; sy = 0; break;
       case 'shoulder': eye = who === 'drums' ? V(x + side * 0.75, y + 2.15, live ? -3.85 : -3.1) : V(x + side * (1.05 - 0.2 * u), head + 0.12, z - 2.1); look = V(x - side * 0.25, y + 1.35, z + 1.4); fov = 46; sx = tall ? 0 : -0.3 * side; break;

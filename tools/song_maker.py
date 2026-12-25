@@ -11,14 +11,23 @@ import sys
 from tools.check_song import ROOT, Problem, node
 
 
+def wanted():
+    return pathlib.Path(os.environ.get("SONG_MAKER") or ROOT.parent / "song-maker")
+
+
+def home():
+    """Its folder, or None if it isn't there."""
+    return wanted() if (wanted() / "make_song.py").is_file() else None
+
+
 def run(source, *options, timeout=240):
-    home = pathlib.Path(os.environ.get("SONG_MAKER") or ROOT.parent / "song-maker")
-    if not (home / "make_song.py").is_file():
-        raise Problem(f"Song Maker isn't at {home}. Set SONG_MAKER to its folder.")
+    if not home():
+        raise Problem(f"Song Maker isn't at {wanted()}. Set SONG_MAKER to its folder.")
     if source.startswith("-"):
         raise Problem("That isn't a file or a link.")
     try:
-        done = subprocess.run([sys.executable, str(home / "make_song.py"), "--json", *options, source], stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+        done = subprocess.run([sys.executable, str(home() / "make_song.py"), "--json", *options, source], stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                              creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))    # somebody may be playing meanwhile
         out = json.loads(done.stdout)
     except subprocess.TimeoutExpired:
         raise Problem("That took over 4 minutes, so it was stopped.")

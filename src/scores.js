@@ -23,10 +23,18 @@ export class Scores {
       const [, name, difficulty] = k.match(/^(.*)\|(.*)\|\d+$/s) ?? [];
       if (name !== song || !first || top?.score >= first.score) continue;
       const [level, extra = ''] = difficulty.split(' + ');
-      if (extra === modifiers) top = { score: first.score, difficulty: level };
+      if (extra === modifiers) top = { score: first.score, difficulty: level, ...(first.stars !== undefined && { stars: first.stars }) };
     }
     return top;
   }
+
+  // Gives stars to scores from before there were any. starsOf: from a score to its stars.
+  grade(song, difficulty, notes, starsOf) {
+    const old = this.list(song, difficulty, notes).filter(s => s.stars === undefined);
+    for (const s of old) s.stars = starsOf(s.score);
+    if (old.length) this.#save();
+  }
+  #save() { try { this.storage.setItem('scores', JSON.stringify(this.all)); } catch { /* still kept until the page closes */ } }
 
   // Returns the place it earned (1 = best), or 0 if it isn't in the top five.
   add(song, difficulty, notes, entry) {
@@ -37,7 +45,7 @@ export class Scores {
     if (place >= KEEP) return 0;
     list.splice(place, 0, entry);
     this.all[key(song, difficulty, notes)] = list.slice(0, KEEP);
-    try { this.storage.setItem('scores', JSON.stringify(this.all)); } catch { /* still kept until the page closes */ }
+    this.#save();
     return place + 1;
   }
 }

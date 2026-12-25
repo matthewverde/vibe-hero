@@ -10,6 +10,7 @@ import { bestScore, starsFor, starsSoFar, drawn, LIMITS } from './stars.js';
 import { Career, ACHIEVEMENTS } from './career.js';
 import { MEMBERS, SLOTS, itemsFor, findItem } from './shop.js';
 import { makerReady, makeSong, isMusic, isVideoLink } from './maker.js';
+import { Pace } from './pace.js';
 import { Jukebox, canPlay } from './jukebox.js';
 import { findSongs } from './library.js';
 import { loadSaved, saveSong, removeSaved, clearSaved } from './saved.js';
@@ -29,6 +30,7 @@ import { Tuner, tuneLoop, tuneNotes, tuneBeats, median, spread } from './tune.js
 const $ = id => document.getElementById(id);
 // Smoothing edges takes almost half the drawing time on integrated graphics, so it's optional.
 let smooth = localStorage.getItem('smooth') === '1';
+const pace = new Pace(localStorage), drawing = () => ({ band: !!view.band, dense: devicePixelRatio > 1 });
 let bandOn = localStorage.getItem('band') !== '0';     // whether the band plays behind the notes
 let menuMusic = localStorage.getItem('menuMusic') !== '0';
 let chosen = findView(localStorage.getItem('view'));
@@ -304,7 +306,7 @@ function settings(at = 0, note = '') {
     { label: 'Remove songs', detail: saved.length ? `${saved.length} saved` : 'None saved', go: () => saved.length ? removeMenu() : settings(2, 'There are no saved songs to remove.') },
     { label: 'View', detail: chosen.name, go: () => viewMenu() },
     { label: 'Smooth edges', detail: smooth ? 'On' : 'Off', go: () => { setSmooth(!smooth); settings(4, smooth ? 'Looks better, but needs a faster graphics chip.' : ''); } },
-    { label: 'Band', detail: bandOn ? 'On' : 'Off', go: () => { bandOn = !bandOn; localStorage.setItem('band', bandOn ? '1' : '0'); settings(5, bandOn ? 'Four dinosaurs play along behind the notes.' : ''); } },
+    { label: 'Band', detail: bandOn ? 'On' : 'Off', go: () => { setBand(!bandOn); localStorage.removeItem('keepBand'); settings(5, bandOn ? 'Four dinosaurs play along behind the notes.' : ''); } },
     { label: 'Menu music', detail: menuMusic ? 'On' : 'Off', go: () => { menuMusic = !menuMusic; localStorage.setItem('menuMusic', menuMusic ? '1' : '0'); if (!menuMusic) jukebox.stop(); settings(6); } },
     { label: 'Timing', detail: `Picture ${signed(look)}, strums ${signed(offset)}`, go: () => timingMenu() },
     { label: 'Tune timing', detail: 'Measure it for me', go: () => tune() },
@@ -321,11 +323,13 @@ function pickFiles(id, page = note => settings(cursor, note)) {
 
 function viewMenu(at = VIEWS.indexOf(chosen)) {
   show('views', 'View', VIEWS.map((v, i) => ({ label: v.name, under: v.about, detail: v === chosen ? 'Selected' : '',
-    go: () => { chosen = v; localStorage.setItem('view', v.id); newStage(); viewMenu(i); } })),
+    go: () => { chosen = v; pace.reset(); localStorage.setItem('view', v.id); newStage(); viewMenu(i); } })),
     'Only the picture changes. Timing and scores work the same in every view. "You lead" always uses sheet music.', { back: () => settings(3), at });
 }
 
+function setBand(on) { bandOn = on; localStorage.setItem('band', on ? '1' : '0'); pace.reset(); }
 function setSmooth(on) {
+  pace.reset();
   smooth = on;
   localStorage.setItem('smooth', on ? '1' : '0');
   newStage();
@@ -655,6 +659,7 @@ async function play(pick, song, diff, stems, part = null, watch = false) {
     end: part ? end : Math.max(song.end + 1.5, player.duration), lead, ticks, crowd, partEnds: crowd ? partEnds(song, notes) : [] };
   [...$('hud').querySelectorAll('span')].forEach((s, i) => { s.textContent = (lead ? ['Score', 'Last note', 'Music waited'] : ['Score', 'Multiplier', 'Streak'])[i]; });
   $('mods').textContent = game.sign;
+  pace.start(performance.now(), drawing());
   show('playing', '', []);
   if (lead || part) return;                           // the debugging tools only know whole songs with the normal rules
   telemetry.start({ song: pick.name, difficulty: game.label, offsetMs: offset, lookMs: look, view: chosen.id, display: view.info,
@@ -821,15 +826,26 @@ function drawTuner() {
   }));
 }
 
-async function pause() {
+// Even 30 frames a second is too much with the band. Asked once: whoever keeps it won't be interrupted again.
+function offerNoBand() {
+  if (!view.band || localStorage.getItem('keepBand')) return;
+  pause('This is running slowly', [
+    { label: 'Turn off the band', under: 'The dinosaurs take the most work to draw', go: () => { setBand(false); view.band = null; resume(); } },
+    { label: 'Keep the band', go: () => { localStorage.setItem('keepBand', '1'); resume(); } }],
+    'The song goes on when you choose. You can change this later in Settings > Band.');
+  quietUntil = performance.now() + 1000;              // the player is in the middle of playing
+}
+
+async function pause(title = 'Paused', items = null, note = '') {
   if (screen !== 'playing') return;
   telemetry.flush(now(), state()); telemetry.pause();
-  show('paused', 'Paused', [
-    { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, ...(game.part ? [{ label: 'Pick another part', go: otherPart }] : []), { label: 'Quit song', go: quit }]);
+  show('paused', title, items ?? [
+    { label: 'Resume', go: resume }, { label: 'Restart', go: restart }, ...(game.part ? [{ label: 'Pick another part', go: otherPart }] : []), { label: 'Quit song', go: quit }], note);
   await ctx.suspend();
 }
 async function resume() {
   await ctx.resume();
+  pace.pause(performance.now() + 500);
   show('playing', '', []);
   telemetry.add('input', now(), { source: 'resume', was: game.engine.frets, now: input.buttons & 31 });
   if (!game.watch) game.engine.setFrets(input.buttons & 31, now()); // frets may have changed while paused
@@ -915,7 +931,7 @@ function results() {
   const e = game.engine;
   if (touching) quietUntil = performance.now() + 700;   // the player may still be tapping
   endRecording(true);
-  game.player.stop();
+  game.player.stop(); pace.finish();
   if (game.crowd) cheers.finish(Math.max(game.crowd.energy, game.crowd.energy > 0.4 ? 0.8 : 0)); // even a quiet crowd claps at the end
   if (game.lead) return leadResults(e);
   const pct = Math.floor(e.hits / e.notes.length * 100), off = Math.round((e.averageError ?? 0) * 1000), share = e.timingShares;
@@ -1088,13 +1104,13 @@ function fretsNow(t) {
 // Replacing text makes the browser repaint, even when it's the same text.
 const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
-// Drawing is capped to save power and heat. Input and rules run on their own timer.
-const FRAME = 1000 / 60;
+// Drawing is capped to save power and heat, and slows down on devices that can't keep up. Input and rules run on their own timer.
 let last = performance.now(), due = 0, scene = '', settled = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
-  if (ms < due - 2) return;                           // screens refresh a little unevenly
-  due = Math.max(due + FRAME, ms + FRAME / 2);        // keep an even beat, but don't rush to catch up
+  pace.refreshed(ms);
+  if (ms < due - pace.refresh * 0.4) return;          // screens refresh a little unevenly
+  due = Math.max(due + pace.interval, ms + pace.interval / 2);        // keep an even beat, but don't rush to catch up
   const dt = Math.min(0.1, (ms - last) / 1000); last = ms;
   $('guitar').classList.toggle('on', input.connected);
   setText('pad', input.connected ? 'Guitar connected' : input.newPad ? 'New controller found' : 'Guitar not connected');
@@ -1116,10 +1132,13 @@ function frame(ms) {
 
   const e = game?.engine;
   const began = performance.now();
+  if (view.sharp !== pace.sharp) { view.sharp = pace.sharp; view.resize(); }
+  view.bandEvery = pace.bandInterval / 1000;
   // Draw for the moment this frame was due, not when the code got to run: steadier movement.
   const t = e ? seen() - Math.min(0.05, Math.max(0, began - ms) / 1000) * game.player.speed : 0;
   view.draw(t, game?.tuner?.view === 'sound' ? null : e, game?.song.beats, fretsNow(t), dt);
   if (screen === 'playing' && game.crowd) drawCrowd(game.crowd);
+  if (screen === 'playing' && pace.drew(ms, drawing()) === 'poor') offerNoBand();
   if (moving) telemetry.frame(ms, performance.now() - began, now(), state);
   if (game?.lead) {
     const late = e.waiting(now()) && e.next > 0 ? now() - e.notes[e.next].time : e.last;   // counts up while waiting
@@ -1135,7 +1154,7 @@ function frame(ms) {
     if (game.best) { const width = (starsSoFar(e.score, game.best) / LIMITS.length * 100).toFixed(1) + '%'; if ($('starsLit').style.width !== width) $('starsLit').style.width = width; }
   }
 }
-globalThis.debug = { get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };
+globalThis.debug = { pace, get game() { return game; }, get screen() { return screen; }, now: () => game && now(), audio: () => game && game.player.now(), seen: () => game && seen() };
 // On the computer that records runs, start the high scores from the finished ones.
 if (local && scores.empty) fetch('debug/history?limit=1000').then(r => r.json()).then(({ runs = [] }) => {
   for (const r of runs.reverse()) if (r.finished) {

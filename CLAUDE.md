@@ -33,7 +33,9 @@ step and no npm dependencies. See `README.md` for what each file does and for th
 
 ## Design decisions
 
-- Drawing is capped at 60 fps, and stops when nothing moves (paused, and menus without the band). Before that, an idle
+- Drawing tops out at 120 fps, always in whole refreshes of the screen (72 on 144 Hz), as uneven steps look worse than fewer. The band gets 60 at most.
+  `src/pace.js` steps down when a device can't keep up: 60, band at 30, fewer pixels, and then 30 for everything. It remembers that, and tries higher again after
+  finished songs. If 30 is still too much, it pauses once to offer turning off the band. It stops when nothing moves (paused, and menus without the band). Before that, an idle
   menu kept the GPU busy, so the band in the menus is drawn at 30 fps. Input and rules run on their own 4 ms timer.
 - Views (`src/views.js`) change only the picture, never rules, timing or scores. They extend `Renderer` and
   share its note drawing. Its constructor calls `build()`, so set a view's options there, not in class

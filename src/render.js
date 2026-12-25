@@ -151,13 +151,17 @@ export class Renderer {
   }
 
   // The band that plays behind the notes (see band.js), or null.
-  #band = null;
+  #band = null; #bandDrawn = null; #bandAge = 0;
+  bandEvery = 0;             // seconds between its pictures, which can be fewer than those of the notes
   get band() { return this.#band; }
   set band(band) { if (band !== this.#band) this.#band?.dispose(); this.#band = band; }
   #drawBand(t, dt) {
     const on = !!this.band, light = this.bandLight * (this.band?.where === 'garage' ? 0.6 : 1);   // the garage is much brighter
     this.gl.getDrawingBufferSize(behind.bandSize.value);
-    behind.bandPicture.value = on ? this.band.draw(this.gl, t, dt, ...this.size) : null;
+    this.#bandAge += dt;
+    if (!on) behind.bandPicture.value = null;
+    else if (this.#bandDrawn !== this.band || this.#bandAge > this.bandEvery - 0.003) { behind.bandPicture.value = this.band.draw(this.gl, t, this.#bandAge, ...this.size); this.#bandAge = 0; }
+    this.#bandDrawn = this.band;
     behind.bandLight.value = on ? light : 0;
     this.scene.background = behind.bandPicture.value ?? this.dark; this.scene.backgroundIntensity = on ? light : 1;
   }
@@ -174,9 +178,12 @@ export class Renderer {
   // The size on the page: smaller than the window when there are touch frets below it.
   get size() { const c = this.gl.domElement; return [c.clientWidth || innerWidth, c.clientHeight || innerHeight]; }
 
+  // Less sharp is less work on dense screens, such as those of phones.
+  sharp = true;
+  #density() { this.gl.setPixelRatio(Math.min(devicePixelRatio, this.sharp ? 2 : 1)); }
   resize() {
     const [width, height] = this.size;
-    this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.#density();
     this.gl.setSize(width, height, false);
     this.camera.aspect = width / height;
     // Keep the whole highway in view on narrow windows.
@@ -191,7 +198,7 @@ export class Renderer {
   // For views seen from straight above: units shown above and below the frets, and at least how many across.
   fit(up, down, across) {
     const [width, height] = this.size;
-    this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.#density();
     this.gl.setSize(width, height, false);
     const c = this.camera, aspect = width / height, scale = Math.max(1, across / (aspect * (up + down)));
     c.top = up * scale; c.bottom = -down * scale;

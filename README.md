@@ -65,6 +65,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/band.js`, `dinos.js`, `shots.js` | The band behind the notes: its stage and garage, the four dinosaurs, and the camera's shots |
 | `src/forest.js`, `scenery.js` | The forest and volcano where the band plays behind the menus, and helpers for building places |
 | `src/jukebox.js` | Plays random songs in the menus |
+| `src/pace.js` | Chooses how many frames a second to draw, up to 120, and draws less on slow devices |
 | `src/practice.js` | Splits songs into parts to practice, and finds the one that went worst |
 | `src/stretch.js` | Slows music down without lowering its pitch |
 | `src/touch.js` | The frets on a touchscreen |

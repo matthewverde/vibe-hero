@@ -5,6 +5,7 @@ import { findItem, MEMBERS } from './shop.js';
 const PER_STAR = { 'Super Easy': 5, Easy: 10, Medium: 14, Hard: 18, Expert: 25 };
 export const pay = ({ stars, difficulty, modified, full }) => Math.round(stars * (PER_STAR[difficulty] ?? 10) * (modified ? 0.5 : 1)) + (full ? 50 : 0);
 
+const TOUR = 9;                                        // not all of them, or new songs would move the goal away
 // done(run, c): run is what just happened, { kind, ... }. c counts everything so far.
 const song = check => (run, c) => run.kind === 'song' && check(run, c);
 const reach = (id, name, about, amber, count, goal) => ({ id, name, about, amber, goal, has: c => c[count] ?? 0, done: (_, c) => (c[count] ?? 0) >= goal });
@@ -26,7 +27,7 @@ export const ACHIEVEMENTS = [
   { id: 'twist', name: 'Playing with a twist', about: 'Finish a song with a modifier that changes the notes or rules.', amber: 25, done: song(r => r.modified) },
   { id: 'lead', name: 'Band leader', about: 'Finish a song in "You lead".', amber: 50, done: r => r.kind === 'lead' },
   { ...reach('songs10', 'Setlist', 'Finish 10 different songs.', 100, 'different', 10) },
-  { id: 'tour', name: 'World tour', about: 'Earn three stars on all the songs that come with the game.', amber: 250, goal: 9, has: c => c.toured ?? 0, done: (_, c) => (c.toured ?? 0) >= (c.tourSize || 9) },
+  { id: 'tour', name: 'World tour', about: 'Earn three stars on nine of the songs that come with the game.', amber: 250, goal: TOUR, has: c => c.toured ?? 0, done: (_, c) => (c.toured ?? 0) >= Math.min(TOUR, c.tourSize || TOUR) },
   { ...reach('notes1k', 'Sore fingers', 'Hit 1,000 notes.', 50, 'notes', 1000) },
   { ...reach('notes10k', 'Claws of steel', 'Hit 10,000 notes.', 250, 'notes', 10000) },
   { ...reach('practice10', 'Homework', 'Practice parts of songs 10 times.', 50, 'practiced', 10) },

@@ -7,5 +7,17 @@
   {"name": "Snooze Button Riot", "artist": "AI-generated punk", "file": "snooze-button-riot.sng"},
   {"name": "Paper Satellites", "artist": "AI-generated pop", "file": "paper-satellites.sng"},
   {"name": "Neon Lemonade", "artist": "AI-generated pop", "file": "neon-lemonade.sng"},
-  {"name": "Snowman in July", "artist": "AI-generated pop", "file": "snowman-in-july.sng"}
+  {"name": "Snowman in July", "artist": "AI-generated pop", "file": "snowman-in-july.sng"},
+  {"name": "Thunder on the Dial", "artist": "AI-generated classic rock", "file": "thunder-on-the-dial.sng"},
+  {"name": "Junkyard Rocket", "artist": "AI-generated classic rock", "file": "junkyard-rocket.sng"},
+  {"name": "Keep the Porch Light On", "artist": "AI-generated classic rock", "file": "keep-the-porch-light-on.sng"},
+  {"name": "Raccoon Parade", "artist": "AI-generated punk", "file": "raccoon-parade.sng"},
+  {"name": "I Agree", "artist": "AI-generated punk", "file": "i-agree.sng"},
+  {"name": "Group Project", "artist": "AI-generated punk", "file": "group-project.sng"},
+  {"name": "Static on My Sweater", "artist": "AI-generated pop", "file": "static-on-my-sweater.sng"},
+  {"name": "Weekend Astronaut", "artist": "AI-generated pop", "file": "weekend-astronaut.sng"},
+  {"name": "Two Left Feet", "artist": "AI-generated pop", "file": "two-left-feet.sng"},
+  {"name": "Dog in the Passenger Seat", "artist": "AI-generated country", "file": "dog-in-the-passenger-seat.sng"},
+  {"name": "Vibe Coder Blues", "artist": "AI-generated blues", "file": "vibe-coder-blues.sng"},
+  {"name": "My Context Window Is Closing", "artist": "AI-generated robot rock", "file": "my-context-window-is-closing.sng"}
 ]

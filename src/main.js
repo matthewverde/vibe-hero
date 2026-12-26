@@ -1,3 +1,4 @@
+import { carve } from './stone.js';
 import { Engine, RULES } from './engine.js';
 import { LeadEngine, FLOW, WRONG_SHARE, closeness, soundOf, countIn } from './lead.js';
 import { Input } from './input.js';
@@ -262,6 +263,7 @@ function useTouch(on) {
 function mark(scroll = true) {
   [...$('list').children].forEach((b, i) => {
     b.classList.toggle('on', i === cursor);
+    carve(b, rows[i].label + i, { lit: i === cursor });
     if (i === cursor && scroll) b.scrollIntoView({ block: 'nearest' });
   });
   rows[cursor]?.look?.();
@@ -1059,6 +1061,7 @@ document.addEventListener('visibilitychange', () => {
 
 $('upload').onclick = () => { $('upload').blur(); pickFiles('sng'); };
 $('songLinks').lastElementChild.onclick = e => e.currentTarget.blur();
+for (const b of document.querySelectorAll('.tablet')) carve(b, b.id || b.textContent, { round: b.id === 'back' });
 $('back').onclick = () => { $('back').blur(); goBack?.(); }; // blur, so Enter doesn't go back again
 
 // Input and rules run faster than the screen redraws, for tighter timing.

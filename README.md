@@ -69,6 +69,7 @@ browsers mixing the new page with old cached scripts. `npm test` fails if you fo
 | `src/practice.js` | Splits songs into parts to practice, and finds the one that went worst |
 | `src/stretch.js` | Slows music down without lowering its pitch |
 | `src/touch.js` | The frets on a touchscreen |
+| `src/stone.js` | Draws the menu's buttons as cracked stone tablets |
 | `src/modifiers.js` | Optional twists picked before a song, such as "No strumming" |
 | `src/notation.js`, `sheet.js` | Writes a chart as sheet music, and draws it for "You lead" |
 | `src/chart.js` | Reads `.chart`, `.mid` and `song.ini` |
